@@ -435,6 +435,7 @@ local function read_game_events(t)
     end
     if tentacle then
       S.engine:tentacle(t)
+      S.last_tentacle = t
       debug_log("tentacle")
     end
   end
@@ -545,6 +546,15 @@ local function read_game_events(t)
     elseif ev.type == "lightning" then
       S.engine:lightning(t, 0.8 / (1 + (ev.distance / 250) ^ 2))
       debug_log("lightning by another at %d px", ev.distance)
+    elseif ev.type == "tentacle" then
+      -- Minä's own Tentacle cast already lashed through the shot hook; the
+      -- Eldritch Portal's tentacles come only this way. At most one lash
+      -- every 0.15 s when a portal sends out several at once.
+      if t - (S.last_tentacle or -1) > 0.15 then
+        S.last_tentacle = t
+        S.engine:tentacle(t, 1 / (1 + (ev.distance / 220) ^ 2))
+        debug_log("tentacle%s at %d px", ev.by_player and "" or " (not a shot)", ev.distance)
+      end
     elseif ev.type == "shot_shake" then
       S.engine:shot_shake(t, ev.shake, ev.distance)
       debug_log("screen-shaking shot by another, shake %.1f at %d px", ev.shake, ev.distance)

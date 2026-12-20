@@ -1846,6 +1846,8 @@ do
   check(near[4][0] >= 0.6 and near[4][1] > 0.2, "an Omega disc right next to Minä whirs on both motors (" .. near[4][0] .. ", " .. near[4][1] .. ")")
   local small = saw("disc_bullet", 20)
   check(small[4][0] > 0 and small[4][0] < near[4][0], "a small disc is milder (" .. small[4][0] .. ")")
+  local small_by = saw("disc_bullet", 50)
+  check(small_by[4][0] >= 0.25, "but still clearly felt as it flies by (" .. small_by[4][0] .. ")")
   local giga_far = saw("disc_bullet_big", 150)
   local giga_near = saw("disc_bullet_big", 20)
   check(giga_far[4][0] > 0 and giga_far[4][0] < giga_near[4][0], "fainter farther away (" .. giga_far[4][0] .. " vs " .. giga_near[4][0] .. ")")
@@ -1908,6 +1910,26 @@ do
   toy_set("heartbeat", nil)
   world.air_in_lungs, world.air_in_lungs_max = nil, nil
   frame(30)
+end
+
+-- 60. Tentacles that aren't Minä's own shots: the Eldritch Portal's
+do
+  local id = 800
+  local function spawn(file, x)
+    id = id + 1
+    world.projectiles[id] = { damage = 0, radius = 0 }
+    world.filenames[id] = "data/entities/projectiles/deck/" .. file .. ".xml"
+    local pk = device_peaks(60, function() place(id, x, 0, { projectile = true }) end)
+    world.entities[id].alive = false
+    frame(30)
+    return pk
+  end
+  local near = spawn("tentacle", 40)
+  check(near[4][1] >= 0.6 and near[4][0] >= 0.3, "a portal's tentacle lashing nearby is felt (" .. near[4][0] .. ", " .. near[4][1] .. ")")
+  local far = spawn("tentacle", 300)
+  check(far[4][1] > 0 and far[4][1] < near[4][1], "milder farther away (" .. far[4][1] .. ")")
+  local portal = spawn("tentacle_portal", 40)
+  check(portal[4][1] < 0.6, "the portal itself doesn't lash (" .. portal[4][1] .. ")")
 end
 
 print = real_print

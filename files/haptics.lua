@@ -214,13 +214,16 @@ function Engine:lightning(now, strength)
 end
 
 -- A tentacle lashing out: it uncoils on the steady motor, snaps hard on the
--- hits motor as it strikes, then writhes back between the motors.
-function Engine:tentacle(now)
+-- hits motor as it strikes, then writhes back between the motors. strength
+-- 0..1 (default 1) for tentacles farther away, like the Eldritch Portal's.
+function Engine:tentacle(now, strength)
+  local s = math.max(0, math.min(1, strength or 1))
+  if s < 0.05 then return end
   local E = "shots"
-  self:pulse(now, "ambient", 0.55, 0.09, 0.02, 0.12, nil, E)
-  self:pulse(now, "impulse", 0.95, 0.004, 0.06, 0.1, 0.1, E)
-  self:pulse(now, "ambient", 0.6, 0.004, 0.05, 0.15, 0.1, E)
-  local t, a = 0.3, 0.45
+  self:pulse(now, "ambient", 0.55 * s, 0.09, 0.02, 0.12, nil, E)
+  self:pulse(now, "impulse", 0.95 * s, 0.004, 0.06, 0.1, 0.1, E)
+  self:pulse(now, "ambient", 0.6 * s, 0.004, 0.05, 0.15, 0.1, E)
+  local t, a = 0.3, 0.45 * s
   for i = 1, 3 do
     local channel = (i % 2 == 1) and "ambient" or "impulse"
     self:pulse(now, channel, a, 0.04, 0.03, 0.09, t, E)
@@ -423,14 +426,14 @@ end
 
 -- The nearest sawblade, 0..1. A spinning whir: fast teeth (about 16 a
 -- second) on the steady motor and a lighter, uneven chatter on the hits
--- motor, eased like the plasma beam so it rises sharply up close.
+-- motor.
 function Engine:set_saw(level)
   self.saw = level or 0
 end
 
 saw_whir = function(level, now)
   if level <= 0 then return 0, 0 end
-  local l = level * level * (3 - 2 * level)
+  local l = level
   local tooth = (now * 16) % 1                                -- sawtooth 0..1
   local a = l * (0.55 + 0.3 * tooth)
   local step = math.floor(now * 12)
