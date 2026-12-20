@@ -303,6 +303,22 @@ function Client:update(now)
   self:_flush(now)
 end
 
+-- Point the client at another Intiface address. If it's a new one, drop the
+-- current connection (stopping every toy first) and connect there right away.
+function Client:set_url(url)
+  if not url or url == "" or url == self.url then return false end
+  if self.state ~= "disconnected" then
+    if self.state == "ready" then self:stop_all() end
+    self.socket:close()
+  end
+  self.url = url
+  self.state = "disconnected"
+  self.devices = {}
+  self.next_attempt = 0
+  self.warned_unreachable = false
+  return true
+end
+
 function Client:close()
   self:stop_all()
   self.socket:close()

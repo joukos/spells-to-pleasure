@@ -197,6 +197,9 @@ local function read_settings(t)
   S.after_death = setting("after_death", false) and true or false
   S.debug = setting("debug_log", false) and true or false
   S.engine:set_gain("ui", S.defaults.ui)
+  -- A new Intiface address in Mod Settings takes effect right away.
+  local url = setting("server_url", "ws://127.0.0.1:12345")
+  if S.client:set_url(url) then log("Haptics: connecting to Intiface at " .. url) end
 end
 
 local function save_profiles()
@@ -435,6 +438,7 @@ local function read_game_events(t)
     end
     if tentacle then
       S.engine:tentacle(t)
+      S.last_tentacle = t
       debug_log("tentacle")
     end
   end
@@ -465,6 +469,32 @@ local function read_game_events(t)
     end
   end
   S.engine:heartbeat(t, S.hp_share, 0.25)
+
+  -- Air: the drowning countdown plays while it's running out, not while
+  -- Minä is back up and breathing it in again.
+  local air_share
+  do
+    local p = player_entity()
+    local dm = p and EntityGetFirstComponent(p, "DamageModelComponent")
+    if dm then
+      local air = tonumber(ComponentGetValue2(dm, "air_in_lungs"))
+      local air_max = tonumber(ComponentGetValue2(dm, "air_in_lungs_max"))
+      if air and air_max and air_max > 0 then
+        local share = math.max(0, air / air_max)
+        local rising = S.air_last and share > S.air_last + 1e-6
+        S.air_last = share
+        if not rising then air_share = share end
+      end
+    end
+  end
+  S.engine:set_air(air_share, t)
+  if S.debug then
+    local low = air_share ~= nil and air_share < S.haptics.AIR_WARN
+    if low ~= (S.air_low or false) then
+      debug_log(low and "running out of air (%.0f%%)" or "breathing again", (air_share or 1) * 100)
+    end
+    S.air_low = low
+  end
 
   local player = player_entity()
   if player and t - (S.kick_hook_checked or -1) >= 1 then
@@ -519,6 +549,15 @@ local function read_game_events(t)
     elseif ev.type == "lightning" then
       S.engine:lightning(t, 0.8 / (1 + (ev.distance / 250) ^ 2))
       debug_log("lightning by another at %d px", ev.distance)
+    elseif ev.type == "tentacle" then
+      -- Minä's own Tentacle cast already lashed through the shot hook; the
+      -- Eldritch Portal's tentacles come only this way. At most one lash
+      -- every 0.15 s when a portal sends out several at once.
+      if t - (S.last_tentacle or -1) > 0.15 then
+        S.last_tentacle = t
+        S.engine:tentacle(t, 1 / (1 + (ev.distance / 220) ^ 2))
+        debug_log("tentacle%s at %d px", ev.by_player and "" or " (not a shot)", ev.distance)
+      end
     elseif ev.type == "shot_shake" then
       S.engine:shot_shake(t, ev.shake, ev.distance)
       debug_log("screen-shaking shot by another, shake %.1f at %d px", ev.shake, ev.distance)
@@ -530,6 +569,14 @@ local function read_game_events(t)
   S.engine:set_black_hole(S.watch.black_hole)
   S.engine:set_white_hole(S.watch.white_hole)
   S.engine:set_plasma(S.watch.plasma)
+  S.engine:set_saw(S.watch.saw)
+  if S.debug then
+    local near = S.watch.saw >= 0.1
+    if near ~= (S.saw_near or false) then
+      debug_log(near and "sawblade near (%.2f)" or "sawblade gone", S.watch.saw)
+    end
+    S.saw_near = near
+  end
   if S.debug then
     local near = S.watch.plasma >= 0.1
     if near ~= (S.plasma_near or false) then

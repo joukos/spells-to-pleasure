@@ -1830,6 +1830,130 @@ do
   ComponentGetValue2 = base_get
 end
 
+-- 58. Sawblades: a whir that grows as a disc gets closer
+do
+  local saw_id = 780
+  local function saw(file, x)
+    saw_id = saw_id + 1
+    world.projectiles[saw_id] = { damage = 0, radius = 0 }
+    world.filenames[saw_id] = "data/entities/projectiles/deck/" .. file .. ".xml"
+    local pk = device_peaks(60, function() place(saw_id, x, 0, { projectile = true }) end)
+    world.entities[saw_id].alive = false
+    frame(60)
+    return pk
+  end
+  local near = saw("disc_bullet_bigger", 20)
+  check(near[4][0] >= 0.6 and near[4][1] > 0.2, "an Omega disc right next to Minä whirs on both motors (" .. near[4][0] .. ", " .. near[4][1] .. ")")
+  local small = saw("disc_bullet", 20)
+  check(small[4][0] > 0 and small[4][0] < near[4][0], "a small disc is milder (" .. small[4][0] .. ")")
+  local small_by = saw("disc_bullet", 50)
+  check(small_by[4][0] >= 0.25, "but still clearly felt as it flies by (" .. small_by[4][0] .. ")")
+  local giga_far = saw("disc_bullet_big", 150)
+  local giga_near = saw("disc_bullet_big", 20)
+  check(giga_far[4][0] > 0 and giga_far[4][0] < giga_near[4][0], "fainter farther away (" .. giga_far[4][0] .. " vs " .. giga_near[4][0] .. ")")
+  local gone = saw("disc_bullet_bigger", 400)
+  check(gone[4][0] == 0, "nothing from a disc far away")
+  local other = saw("bullet", 20)
+  check(other[4][0] == 0, "other projectiles don't whir")
+  local after = device_peaks(30)
+  check(after[4][0] == 0 and after[4][1] == 0, "quiet once the disc is gone")
+  toy_set("shots", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = saw("disc_bullet_bigger", 20)
+  check(muted[4][0] == 0, "follows the toy's Wand shots level")
+  toy_set("shots", nil)
+end
+
+-- 59. Running out of air: two notes alternating between the motors
+do
+  world.air_in_lungs_max = 7
+  world.air_in_lungs = 7
+  local full = device_peaks(30)
+  check(full[4][0] == 0 and full[4][1] == 0, "nothing with full lungs")
+  -- under water: the air drains from 50% to 0 over four seconds
+  local start = #server.sent
+  for i = 1, 240 do world.air_in_lungs = 3.5 * (1 - i / 240); frame(1) end
+  local first_half, second_half = {}, {}
+  local a_peak, b_peak, alternations, last = 0, 0, 0, nil
+  local early, late = 0, 0
+  local cmds = scalar_cmds_since(start)
+  for i, cmd in ipairs(cmds) do
+    if cmd.DeviceIndex == 4 then
+      local a, b = 0, 0
+      for _, sc in ipairs(cmd.Scalars) do
+        if sc.Index == 0 then a = sc.Scalar else b = sc.Scalar end
+      end
+      a_peak, b_peak = math.max(a_peak, a), math.max(b_peak, b)
+      local which = (a > b + 0.1) and "a" or ((b > a + 0.1) and "b" or nil)
+      if which and which ~= last then alternations = alternations + 1; last = which end
+      if i <= #cmds / 3 then early = math.max(early, a, b) elseif i > #cmds * 2 / 3 then late = math.max(late, a, b) end
+    end
+  end
+  check(a_peak > 0.3 and b_peak > 0.3, "both motors play a note (" .. a_peak .. ", " .. b_peak .. ")")
+  check(alternations >= 10, "the notes alternate between the motors (" .. alternations .. ")")
+  check(late > early, "and get stronger as the air runs out (" .. early .. " -> " .. late .. ")")
+  -- surfacing: the lungs fill up again, the countdown stops
+  world.air_in_lungs = 0
+  local start2 = #server.sent
+  for i = 1, 40 do world.air_in_lungs = 3.5 * i / 40; frame(1) end
+  local refill = { [4] = { [0] = 0, [1] = 0 } }
+  for k, cmd in ipairs(scalar_cmds_since(start2)) do
+    if cmd.DeviceIndex == 4 and k > 10 then   -- after the note that was playing fades out
+      for _, sc in ipairs(cmd.Scalars) do refill[4][sc.Index] = math.max(refill[4][sc.Index], sc.Scalar) end
+    end
+  end
+  check(refill[4][0] < 0.05 and refill[4][1] < 0.05, "stops while breathing in again (" .. refill[4][0] .. ", " .. refill[4][1] .. ")")
+  toy_set("heartbeat", 0)
+  local muted = device_peaks(60, function() world.air_in_lungs = 0.5 end)
+  check(muted[4][0] == 0 and muted[4][1] == 0, "follows the toy's heartbeat level")
+  toy_set("heartbeat", nil)
+  world.air_in_lungs, world.air_in_lungs_max = nil, nil
+  frame(30)
+end
+
+-- 60. Tentacles that aren't Minä's own shots: the Eldritch Portal's
+do
+  local id = 800
+  local function spawn(file, x)
+    id = id + 1
+    world.projectiles[id] = { damage = 0, radius = 0 }
+    world.filenames[id] = "data/entities/projectiles/deck/" .. file .. ".xml"
+    local pk = device_peaks(60, function() place(id, x, 0, { projectile = true }) end)
+    world.entities[id].alive = false
+    frame(30)
+    return pk
+  end
+  local near = spawn("tentacle", 40)
+  check(near[4][1] >= 0.6 and near[4][0] >= 0.3, "a portal's tentacle lashing nearby is felt (" .. near[4][0] .. ", " .. near[4][1] .. ")")
+  local far = spawn("tentacle", 300)
+  check(far[4][1] > 0 and far[4][1] < near[4][1], "milder farther away (" .. far[4][1] .. ")")
+  local portal = spawn("tentacle_portal", 40)
+  check(portal[4][1] < 0.6, "the portal itself doesn't lash (" .. portal[4][1] .. ")")
+end
+
+-- 61. A new Intiface address in Mod Settings is used right away
+do
+  local opens = server.open_calls
+  local stops_before = 0
+  for _, m in ipairs(server.sent) do if m.name == "StopAllDevices" or m.name == "StopDeviceCmd" then stops_before = stops_before + 1 end end
+  settings["spells_to_pleasure.server_url"] = "ws://192.168.1.20:12345"
+  clock = clock + 1.1
+  frame(20)
+  check(server.open_calls == opens + 1 and server.url == "ws://192.168.1.20:12345", "reconnects to the new address (" .. tostring(server.url) .. ")")
+  local stops = 0
+  for _, m in ipairs(server.sent) do if m.name == "StopAllDevices" or m.name == "StopDeviceCmd" then stops = stops + 1 end end
+  check(stops > stops_before, "stops the toys before leaving the old server")
+  check(mod_state().client:is_ready(), "and is ready again there")
+  clock = clock + 1.1
+  frame(5)
+  check(server.open_calls == opens + 1, "only once")
+  settings["spells_to_pleasure.server_url"] = "ws://127.0.0.1:12345"
+  clock = clock + 1.1
+  frame(20)
+  check(server.url == "ws://127.0.0.1:12345", "and back")
+end
+
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)
