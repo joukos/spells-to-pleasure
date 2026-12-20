@@ -13,6 +13,8 @@
 --  * Plasma beams: anything with a LaserEmitterComponent (the Plasma Beam
 --    spells and the beam emitters built into the world) while it's emitting,
 --    stronger the closer the player is to the beam itself.
+--  * Sawblades: the disc spells (Disc, Giga and Omega disc projectile),
+--    yours or not, stronger the bigger and closer they are.
 --  * Electrocution build-up: the held wand's ElectricChargeComponent
 --    charge / charge_time_frames (the Electric Charge spell in water).
 --
@@ -36,6 +38,8 @@ function M.new()
     holes = {},        -- entity id -> info for black holes
     lasers = {},       -- entity id -> info for plasma beam emitters
     plasma = 0,        -- nearest emitting plasma beam, 0..1
+    saws = {},         -- entity id -> info for sawblades
+    saw = 0,           -- nearest sawblade, 0..1
     report_files = false, -- report each new projectile file once (for the log)
     seen_files = {},
     black_hole = 0,    -- strongest black hole on screen, 0..1
@@ -120,6 +124,7 @@ local function inspect(id, player)
     local info = { kind = "projectile", black_hole = hole_radius, hole_kind = hole_kind, file = file,
                    laser = laser, laser_entity = laser_entity }
     local name = file:match("([^/]*)%.xml$") or ""
+    info.saw = M.SAW_FILES[name]
     info.lightning = EntityGetFirstComponentIncludingDisabled(id, "LightningComponent") ~= nil
       or name:find("lightning", 1, true) ~= nil or name:find("thunder", 1, true) ~= nil
     if get2(proj, "on_death_explode") then
@@ -170,7 +175,8 @@ end
 --   { type = "lightning", distance = px }  someone else's lightning bolt
 --   { type = "new_file", file = path }     with report_files on: a kind of
 --                                          projectile not seen before
--- and keeps self.black_hole, self.white_hole and self.plasma (0..1) up to date.
+-- and keeps self.black_hole, self.white_hole, self.plasma and self.saw (0..1)
+-- up to date.
 function Watch:update(now, player)
   local events = {}
   local bx, by, bw, bh = GameGetCameraBounds()
@@ -213,6 +219,7 @@ function Watch:update(now, player)
     end
     if info and info.black_hole then self.holes[id] = info end
     if info and info.laser then self.lasers[id] = info end
+    if info and info.saw then self.saws[id] = info end
   end
 
   -- Projectiles every call; everything else (explosive props) less often.
@@ -285,6 +292,18 @@ function Watch:update(now, player)
     end
   end
 
+  -- Sawblades: the strongest pull of any on screen, by size and distance.
+  self.saw = 0
+  for id, info in pairs(self.saws) do
+    if EntityGetIsAlive(id) then
+      local x, y = EntityGetTransform(id)
+      local level = M.saw_level(info.saw, math.sqrt((x - px) ^ 2 + (y - py) ^ 2))
+      if level > self.saw then self.saw = level end
+    else
+      self.saws[id] = nil
+    end
+  end
+
   -- Forget entities that are gone so the cache does not grow forever.
   self.cleanup_counter = (self.cleanup_counter or 0) + 1
   if self.cleanup_counter >= 300 then
@@ -295,6 +314,23 @@ function Watch:update(now, player)
   end
 
   return events
+end
+
+-- The disc spells, by projectile file name: how big a sawblade is, 0..1,
+-- and so how hard it's felt.
+M.SAW_FILES = {
+  disc_bullet = 0.55,          -- Disc projectile
+  disc_bullet_big = 0.8,       -- Giga disc projectile
+  disc_bullet_bigger = 1.0,    -- Omega disc projectile
+}
+M.SAW_CUTOFF = 240
+
+-- How strongly a sawblade of `size` is felt `d` pixels away, 0..1. Its pull
+-- halves at a distance that grows with its size (40 to 80 px).
+function M.saw_level(size, d)
+  if d > M.SAW_CUTOFF then return 0 end
+  local reach = 40 + 40 * size
+  return size / (1 + (d / reach) ^ 2)
 end
 
 M.PLASMA_REACH = 60    -- the beam's pull halves at this distance (pixels)

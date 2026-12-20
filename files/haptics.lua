@@ -16,6 +16,8 @@ local liquid_wave -- defined below
 local black_hole_grind -- defined below
 local plasma_sizzle -- defined below
 local white_hole_push -- defined below
+local saw_whir -- defined below
+local air_alarm -- defined below
 
 function M.new()
   return setmetatable({
@@ -135,6 +137,24 @@ function Engine:mix(now, gains, only, toy)
       if b > out.impulse then out.impulse = b end
     end
   end
+  if (self.saw or 0) > 0 then
+    local g = gain_of(gains, "shots")
+    if g > 0 then
+      local a, b = saw_whir(self.saw, now)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
+  if self.air and self.air < M.AIR_WARN then
+    local g = gain_of(gains, "heartbeat")
+    if g > 0 then
+      local a, b = air_alarm(self.air, self.air_phase or 0)
+      a, b = math.min(1, a * g), math.min(1, b * g)
+      if a > out.ambient then out.ambient = a end
+      if b > out.impulse then out.impulse = b end
+    end
+  end
   if (self.plasma or 0) > 0 then
     local g = gain_of(gains, "electric")
     if g > 0 then
@@ -168,6 +188,8 @@ function Engine:clear()
   self.black_hole = 0
   self.white_hole = 0
   self.plasma = 0
+  self.saw = 0
+  self.air = nil
 end
 
 -- Wand shot(s) this frame. power 0..1, count = projectiles fired.
@@ -397,6 +419,55 @@ white_hole_push = function(level, now)
   local b = 0
   if phase > 0.35 and phase < 0.65 then b = level * 0.5 * swell end
   return a, b
+end
+
+-- The nearest sawblade, 0..1. A spinning whir: fast teeth (about 16 a
+-- second) on the steady motor and a lighter, uneven chatter on the hits
+-- motor, eased like the plasma beam so it rises sharply up close.
+function Engine:set_saw(level)
+  self.saw = level or 0
+end
+
+saw_whir = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local l = level * level * (3 - 2 * level)
+  local tooth = (now * 16) % 1                                -- sawtooth 0..1
+  local a = l * (0.55 + 0.3 * tooth)
+  local step = math.floor(now * 12)
+  local r = (math.sin(step * 91.345) * 47453.5453) % 1
+  local b = l * (0.25 + 0.35 * r)
+  return a, b
+end
+
+-- Air left in Minä's lungs, 0..1 (nil = full or unknown). Below AIR_WARN it
+-- plays a drowning countdown: two notes alternating between the motors,
+-- steady motor then hits motor, faster and stronger as the air runs out,
+-- from about 1.5 pairs a second to 5 when it's gone.
+M.AIR_WARN = 0.6
+local function air_urgency(share)
+  return 1 - math.max(0, math.min(1, share / M.AIR_WARN))   -- 0..1
+end
+
+-- Called once a frame. The beat's phase is carried from frame to frame, so
+-- speeding up never makes it jump.
+function Engine:set_air(share, now)
+  self.air = share
+  if share and share < M.AIR_WARN and now then
+    local rate = 1.5 + 3.5 * air_urgency(share)
+    if self.air_t then self.air_phase = ((self.air_phase or 0) + (now - self.air_t) * rate) % 1 end
+    self.air_t = now
+  else
+    self.air_phase, self.air_t = 0, nil
+  end
+end
+
+air_alarm = function(share, phase)
+  local level = 0.35 + 0.6 * air_urgency(share)
+  local function note(p)
+    if p < 0 or p >= 0.35 then return 0 end
+    return level * math.sin(math.pi * p / 0.35)
+  end
+  return note(phase), note(phase - 0.5)
 end
 
 -- The nearest plasma beam, 0..1 (0 = none, 1 = touching it). A hot sizzle:

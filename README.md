@@ -49,14 +49,14 @@ that number, so what you feel matches what you see.
 
 | Event | How it feels |
 | ----- | ------------ |
-| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. Lightning bolts crack hard through both motors, with a short roll of thunder after. Tentacle spells uncoil, snap and writhe. |
+| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. Lightning bolts crack hard through both motors, with a short roll of thunder after. Tentacle spells uncoil, snap and writhe. Sawblades (the disc spells, yours or not) whir as they come close, the Giga and Omega discs hardest. |
 | Explosions | Anything that explodes on screen, yours or not, sized by the game's own screen shake and its distance. It lands on one motor and rolls to the other; rockets and bigger leave a rumble rocking between them. |
 | Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. A low, grinding churn while a black hole is eating through the world on screen, and smooth outward swells while a white hole pushes it away. |
 | Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. With the Telekinetic Kick perk: a soft swell when an object lifts, and a whoosh when it's thrown. |
 | Landing | A low thud sized by how far Minä fell. Small hops don't count. |
 | Liquids | A soft splash with ripples when falling in, then a slow wave while you're in it: deeper and slower with your head under, slower in oil, fizzy in acid. |
 | Damage | A spike sized by how much health the hit took. |
-| Low health | A heartbeat below 25% health, faster as it drops. |
+| Low health and air | A heartbeat below 25% health, faster as it drops. When your air runs low under water, a drowning countdown: two notes alternating between the motors, faster and stronger until you surface. |
 | Electricity | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. Near a plasma beam, yours or the world's: a hot sizzle that rises sharply as you get closer to the beam. |
 | Gold | A short, bright "ba-ding" when you pick up gold, a bit brighter for big nuggets. A stream of pickups bings a few times a second at most, and softer while it lasts. |
 | Death | A slow, somber wave of fading echoes. |
@@ -180,14 +180,14 @@ How it hears about things, in short: hook scripts on the player for shots and
 damage; a marker in the kick list for kicks; a watch on on-screen projectiles
 and explosive props for explosions; one line in front of each vanilla script
 that shakes the screen for earthquakes; and Minä's own components for landing,
-liquids, gold and the wand's electric charge.
+liquids, air, gold and the wand's electric charge.
 
 Files:
 
 - `init.lua`: Noita callbacks, keys, settings, pause and death handling
 - `files/buttplug.lua`: Buttplug client (spec v3: handshake, device list, ScalarCmd, ping, reconnect)
 - `files/haptics.lua`: the vibration engine: two channels, envelopes and every effect's pattern
-- `files/world_watch.lua`: on-screen explosives, screen-shaking shots, the Earthquake spell, black and white holes, plasma beams, the wand's electric charge
+- `files/world_watch.lua`: on-screen explosives, screen-shaking shots, the Earthquake spell, black and white holes, plasma beams, sawblades, the wand's electric charge
 - `files/body_watch.lua`: Minä landing and being in liquids
 - `files/shake_hook.lua`: the line put in front of the game's screen-shaking scripts, and their list
 - `files/kick_marker.xml`, `files/kick_marker.lua`: spawned by the game at the kick point; checks what the kick hit

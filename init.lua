@@ -466,6 +466,32 @@ local function read_game_events(t)
   end
   S.engine:heartbeat(t, S.hp_share, 0.25)
 
+  -- Air: the drowning countdown plays while it's running out, not while
+  -- Minä is back up and breathing it in again.
+  local air_share
+  do
+    local p = player_entity()
+    local dm = p and EntityGetFirstComponent(p, "DamageModelComponent")
+    if dm then
+      local air = tonumber(ComponentGetValue2(dm, "air_in_lungs"))
+      local air_max = tonumber(ComponentGetValue2(dm, "air_in_lungs_max"))
+      if air and air_max and air_max > 0 then
+        local share = math.max(0, air / air_max)
+        local rising = S.air_last and share > S.air_last + 1e-6
+        S.air_last = share
+        if not rising then air_share = share end
+      end
+    end
+  end
+  S.engine:set_air(air_share, t)
+  if S.debug then
+    local low = air_share ~= nil and air_share < S.haptics.AIR_WARN
+    if low ~= (S.air_low or false) then
+      debug_log(low and "running out of air (%.0f%%)" or "breathing again", (air_share or 1) * 100)
+    end
+    S.air_low = low
+  end
+
   local player = player_entity()
   if player and t - (S.kick_hook_checked or -1) >= 1 then
     S.kick_hook_checked = t
@@ -530,6 +556,14 @@ local function read_game_events(t)
   S.engine:set_black_hole(S.watch.black_hole)
   S.engine:set_white_hole(S.watch.white_hole)
   S.engine:set_plasma(S.watch.plasma)
+  S.engine:set_saw(S.watch.saw)
+  if S.debug then
+    local near = S.watch.saw >= 0.1
+    if near ~= (S.saw_near or false) then
+      debug_log(near and "sawblade near (%.2f)" or "sawblade gone", S.watch.saw)
+    end
+    S.saw_near = near
+  end
   if S.debug then
     local near = S.watch.plasma >= 0.1
     if near ~= (S.plasma_near or false) then
