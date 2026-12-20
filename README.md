@@ -118,7 +118,8 @@ per toy, in the [Toys] panel above.
 
 - **Intiface address**: where Intiface's server is. Leave it as
   `ws://127.0.0.1:12345` when Intiface runs on the same computer; set it to
-  your phone's address when it runs there.
+  your phone's address when it runs there. A new address is used as soon
+  as you leave the settings, without restarting.
 - **Maximum intensity**: a hard cap on everything the mod sends. Default 60%.
 - **Updates per second**: how often toys get new commands (default 10). Lower
   it if a toy keeps dropping its Bluetooth connection.

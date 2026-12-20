@@ -10,7 +10,7 @@ mod_settings = {
     value_default = "ws://127.0.0.1:12345",
     text_max_length = 64,
     allowed_characters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-_",
-    scope = MOD_SETTING_SCOPE_NEW_GAME,
+    scope = MOD_SETTING_SCOPE_RUNTIME,
   },
   {
     id = "max_intensity",

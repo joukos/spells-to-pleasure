@@ -1932,6 +1932,28 @@ do
   check(portal[4][1] < 0.6, "the portal itself doesn't lash (" .. portal[4][1] .. ")")
 end
 
+-- 61. A new Intiface address in Mod Settings is used right away
+do
+  local opens = server.open_calls
+  local stops_before = 0
+  for _, m in ipairs(server.sent) do if m.name == "StopAllDevices" or m.name == "StopDeviceCmd" then stops_before = stops_before + 1 end end
+  settings["spells_to_pleasure.server_url"] = "ws://192.168.1.20:12345"
+  clock = clock + 1.1
+  frame(20)
+  check(server.open_calls == opens + 1 and server.url == "ws://192.168.1.20:12345", "reconnects to the new address (" .. tostring(server.url) .. ")")
+  local stops = 0
+  for _, m in ipairs(server.sent) do if m.name == "StopAllDevices" or m.name == "StopDeviceCmd" then stops = stops + 1 end end
+  check(stops > stops_before, "stops the toys before leaving the old server")
+  check(mod_state().client:is_ready(), "and is ready again there")
+  clock = clock + 1.1
+  frame(5)
+  check(server.open_calls == opens + 1, "only once")
+  settings["spells_to_pleasure.server_url"] = "ws://127.0.0.1:12345"
+  clock = clock + 1.1
+  frame(20)
+  check(server.url == "ws://127.0.0.1:12345", "and back")
+end
+
 print = real_print
 print(string.format("%d passed, %d failed", passes, failures))
 os.exit(failures == 0 and 0 or 1)

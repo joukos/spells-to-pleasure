@@ -197,6 +197,9 @@ local function read_settings(t)
   S.after_death = setting("after_death", false) and true or false
   S.debug = setting("debug_log", false) and true or false
   S.engine:set_gain("ui", S.defaults.ui)
+  -- A new Intiface address in Mod Settings takes effect right away.
+  local url = setting("server_url", "ws://127.0.0.1:12345")
+  if S.client:set_url(url) then log("Haptics: connecting to Intiface at " .. url) end
 end
 
 local function save_profiles()
