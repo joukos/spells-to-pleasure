@@ -11,7 +11,9 @@ dying fades out in a slow, somber wave.
 
 It talks to [Intiface Central](https://intiface.com/central/), so it works with
 any vibrating toy Intiface supports, and with several toys at once, each with
-its own settings. It runs on Windows and on Linux through Proton.
+its own settings. You can even use a normal gamepad: Intiface supports
+Xbox-compatible controllers on Windows. It runs on Windows and on Linux
+through Proton.
 
 > **Beta.** Tested on Windows with a Satisfyer Plug-ilicious 2. Linux
 > through Proton and other toys should work but haven't been tried yet.
