@@ -176,8 +176,8 @@ GuiText = function(_, _, _, text) gui_texts[#gui_texts + 1] = text end
 local gui_scope, widgets, last_widget = nil, {}, nil
 local scoped_clicks = {}
 local held = {}
-local function widget(kind, id, label)
-  last_widget = { kind = kind, id = id, scope = gui_scope, label = label }
+local function widget(kind, id, label, x, y)
+  last_widget = { kind = kind, id = id, scope = gui_scope, label = label, x = x, y = y }
   widgets[#widgets + 1] = last_widget
   if gui_scope then
     local c = scoped_clicks[id]
@@ -188,15 +188,18 @@ local function widget(kind, id, label)
   return c == true, false
 end
 GuiStartFrame = function() gui_texts = {}; widgets = {} end
-GuiButton = function(_, id, _, _, text) return widget("button", id, text) end
-GuiImageButton = function(_, id) return widget("imgbtn", id) end
+GuiButton = function(_, id, x, y, text) return widget("button", id, text, x, y) end
+GuiImageButton = function(_, id, x, y) return widget("imgbtn", id, nil, x, y) end
 GuiImage = function(_, id, _, _, sprite) widget("image", id, sprite) end
 GuiTooltip = function(_, title) if last_widget then last_widget.tip = title end end
 local hover_id = nil   -- the widget id the mouse is over, for hold-to-repeat
+local hover_reported = true   -- whether the game's own hover answer works
 GuiGetPreviousWidgetInfo = function()
-  local over = last_widget ~= nil and hover_id ~= nil and last_widget.id == hover_id
+  local over = hover_reported and last_widget ~= nil and hover_id ~= nil and last_widget.id == hover_id
   return false, false, over
 end
+local mouse_at = { -1, -1 }   -- in the 1280x720 virtual resolution
+InputGetMousePosOnScreen = function() return mouse_at[1], mouse_at[2] end
 GuiIdPushString = function(_, s) gui_scope = s end
 GuiIdPop = function() gui_scope = nil end
 GuiColorSetForNextWidget = function() end
@@ -1183,6 +1186,40 @@ do
   pause_frame(1)
   check(math.abs(shots() - math.min(2, q + 0.1)) < 1e-6, "a quick click steps once (" .. q .. " -> " .. shots() .. ")")
   hover_id = nil
+
+  -- and when the game gives no hover answer at all, the mouse position over
+  -- the cell's box is enough
+  hover_reported = false
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "shots", 0.5)
+  pause_frame(1)
+  local wc = find_widget("Wand shots:", 1, "imgbtn")
+  mouse_at = { (wc.x + 5) * 2, (wc.y + 5) * 2 }
+  pause_frame(1)
+  local s0 = shots()
+  mouse.down = true
+  pause_frame(46)
+  local s1 = shots()
+  mouse.down = false
+  scoped_clicks[wc.id] = "left"
+  pause_frame(1)
+  check(s1 >= s0 + 0.3 and shots() == s1, "holding works from the mouse position alone (" .. s0 .. " -> " .. s1 .. " -> " .. shots() .. ")")
+  -- the All buttons too
+  local function all() return (mod_state().profiles:get("Satisfyer Plug-ilicious 2", "all", mod_state().defaults)) end
+  local up = find_widget(">", 1, "button")
+  mouse_at = { (up.x + 2) * 2, (up.y + 4) * 2 }
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "all", 0.3)
+  pause_frame(1)
+  local a0 = all()
+  mouse.down = true
+  pause_frame(46)
+  mouse.down = false
+  scoped_clicks[up.id] = "left"
+  pause_frame(1)
+  check(all() >= a0 + 0.2, "holding > raises the overall strength (" .. a0 .. " -> " .. all() .. ")")
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "all", nil)
+  mouse_at = { -1, -1 }
+  hover_reported = true
+  pause_frame(1)
 
   -- with Log events on, a click and a hold are logged (and nothing breaks)
   settings["spells_to_pleasure.debug_log"] = true

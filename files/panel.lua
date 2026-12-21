@@ -87,10 +87,34 @@ local mouse = { prev_down = { false, false }, pressed = { false, false }, hover_
 local function mouse_down(btn)
   return InputIsMouseButtonDown and InputIsMouseButtonDown(btn) and true or false
 end
-local function hovered(gui)
-  if not GuiGetPreviousWidgetInfo then return false end
-  local ok, _, _, h = pcall(GuiGetPreviousWidgetInfo, gui)
-  return ok and h and true or false
+-- The mouse in GUI coordinates. InputGetMousePosOnScreen gives it in the
+-- game's virtual resolution (1280x720), the GUI is usually half that.
+local function mouse_pos(gui)
+  if not InputGetMousePosOnScreen then return nil end
+  local ok, mx, my = pcall(InputGetMousePosOnScreen)
+  if not ok or not mx then return nil end
+  local vx, vy = 1280, 720
+  if MagicNumbersGetValue then
+    vx = tonumber(MagicNumbersGetValue("VIRTUAL_RESOLUTION_X")) or vx
+    vy = tonumber(MagicNumbersGetValue("VIRTUAL_RESOLUTION_Y")) or vy
+  end
+  local sw, sh = GuiGetScreenDimensions(gui)
+  return mx * sw / vx, my * sh / vy
+end
+-- Is the mouse over the widget just drawn? The game's own answer doesn't
+-- come for every widget, so the widget's box (x, y, w, h) is checked too.
+local function hovered(gui, box)
+  if GuiGetPreviousWidgetInfo then
+    local ok, _, _, h = pcall(GuiGetPreviousWidgetInfo, gui)
+    if ok and h then return true end
+  end
+  if box then
+    local mx, my = mouse_pos(gui)
+    if mx and mx >= box[1] and mx < box[1] + box[3] and my >= box[2] and my < box[2] + box[4] then
+      return true
+    end
+  end
+  return false
 end
 -- Once per drawn frame: which buttons just went down, and what was hovered.
 local function mouse_frame()
@@ -102,9 +126,9 @@ local function mouse_frame()
   mouse.hover_prev, mouse.hover_now = mouse.hover_now, nil
 end
 -- Returns "left", "right" or nil: a step to take this frame for widget `wid`.
-local function repeating(gui, ctx, wid, clicked, right)
+local function repeating(gui, ctx, wid, clicked, right, box)
   local now = ctx.now or 0
-  local over = hovered(gui)
+  local over = hovered(gui, box)
   if over then mouse.hover_now = wid end
   local h = M.hold
   local mine = h and h.id == wid
@@ -120,7 +144,11 @@ local function repeating(gui, ctx, wid, clicked, right)
       M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
     end
     if ctx.debug then
-      ctx.debug("panel: click on " .. wid .. ", mouse button " .. btn .. (mouse_down(btn) and " down" or " not down"))
+      local mx, my = mouse_pos(gui)
+      ctx.debug(string.format("panel: click on %s, mouse button %d %s, mouse at %s, box %s, over %s",
+        wid, btn, mouse_down(btn) and "down" or "not down",
+        mx and string.format("%.0f,%.0f", mx, my) or "?",
+        box and string.format("%d,%d %dx%d", box[1], box[2], box[3], box[4]) or "?", tostring(over)))
     end
     return btn == 1 and "left" or "right"
   end
@@ -166,7 +194,7 @@ local function cell(gui, ctx, key, f, x, y)
   z(gui, -102)
   clickable(gui)
   local clicked, right = GuiImageButton(gui, nid(), x, y, "", CELL)
-  local step = repeating(gui, ctx, key .. "|" .. f.id, clicked, right)
+  local step = repeating(gui, ctx, key .. "|" .. f.id, clicked, right, { x, y, CELL_W, 12 })
   tooltip(gui, describe(f, v, own))
   -- bar: fills to the top at the field's maximum; gains mark 100% halfway
   local h = math.floor(10 * math.min(1, v / f.max) + 0.5)
@@ -283,11 +311,11 @@ function M.draw(gui, ctx)
     local all, own_all = P:get(key, "all", ctx.defaults)
     local fa = M.FIELD_BY_ID.all
     local down_click = button(gui, xa - 4, y + 1, "<", 0.5, 0.48, 0.45)
-    if repeating(gui, ctx, key .. "|all<", down_click, false) then P:adjust(key, "all", -1, ctx.defaults) changed = true end
+    if repeating(gui, ctx, key .. "|all<", down_click, false, { xa - 4, y + 1, 7, 10 }) then P:adjust(key, "all", -1, ctx.defaults) changed = true end
     if own_all then text(gui, xa + 4, y + 1, percent(all or 0) .. "%", 0.94, 0.78, 0.43)
     else text(gui, xa + 4, y + 1, percent(all or 0) .. "%", 0.72, 0.7, 0.66) end
     local up_click = button(gui, xa + 30, y + 1, ">", 0.5, 0.48, 0.45)
-    if repeating(gui, ctx, key .. "|all>", up_click, false) then P:adjust(key, "all", 1, ctx.defaults) changed = true end
+    if repeating(gui, ctx, key .. "|all>", up_click, false, { xa + 30, y + 1, 7, 10 }) then P:adjust(key, "all", 1, ctx.defaults) changed = true end
     tooltip(gui, "Overall strength " .. percent(all or 0) .. "%", "Steps of " .. percent(fa.step) .. "%.")
 
     -- hits motor
