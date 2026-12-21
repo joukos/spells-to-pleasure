@@ -1093,7 +1093,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 30, "fifteen event cells per toy (" .. cells .. ")")
+check(cells == 32, "sixteen event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -1156,6 +1156,34 @@ do
   mouse.down = false
   pause_frame(1)
   check(shots() == before2, "nothing repeats when the hold didn't start on the button")
+  -- a game that reports a left click only on release, and no hover while
+  -- the button is held: the press itself starts the hold
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "shots", 0.5)
+  hover_id = w.id
+  pause_frame(1)                         -- the mouse rests on the cell
+  local start_v = shots()
+  mouse.down = true
+  pause_frame(1)                         -- press: nothing reported yet
+  hover_id = nil
+  pause_frame(45)
+  local during = shots()
+  check(during >= start_v + 0.3, "a left press repeats even when the click comes on release (" .. start_v .. " -> " .. during .. ")")
+  mouse.down = false
+  scoped_clicks[w.id] = "left"           -- the click, reported on release
+  pause_frame(1)
+  check(shots() == during, "and the release click doesn't add one more (" .. shots() .. ")")
+  -- a quick click in that game still steps exactly once
+  hover_id = w.id
+  pause_frame(1)
+  local q = shots()
+  mouse.down = true
+  pause_frame(3)
+  mouse.down = false
+  scoped_clicks[w.id] = "left"
+  pause_frame(1)
+  check(math.abs(shots() - math.min(2, q + 0.1)) < 1e-6, "a quick click steps once (" .. q .. " -> " .. shots() .. ")")
+  hover_id = nil
+
   -- with Log events on, a click and a hold are logged (and nothing breaks)
   settings["spells_to_pleasure.debug_log"] = true
   clock = clock + 1.1
@@ -2157,6 +2185,61 @@ do
   frame(30)
   check(boosted[4][0] > plain[4][0] + 0.1, "a faint hum plays clearly stronger with the boost (" .. plain[4][0] .. " -> " .. boosted[4][0] .. ")")
   toy_set("lift", nil)
+end
+
+-- 66. Chain Bolt jumps zap; Matosade rumbles; being teleported jolts
+do
+  local id = 860
+  local function spawn(file, x, frames)
+    id = id + 1
+    world.projectiles[id] = { damage = 0, radius = 0 }
+    world.filenames[id] = "data/entities/projectiles/deck/" .. file .. ".xml"
+    local pk = device_peaks(frames or 30, function() place(id, x, 0, { projectile = true }) end)
+    world.entities[id].alive = false
+    frame(30)
+    return pk
+  end
+  local zap = spawn("chain_bolt_explosion", 40)
+  check(zap[4][1] >= 0.6 and zap[4][0] >= 0.3, "a Chain Bolt jump nearby zaps both motors (" .. zap[4][0] .. ", " .. zap[4][1] .. ")")
+  local far = spawn("chain_bolt", 300)
+  check(far[4][1] > 0 and far[4][1] < zap[4][1], "milder farther away (" .. far[4][1] .. ")")
+  local rain = spawn("worm_rain", 100, 60)
+  check(rain[4][0] >= 0.4, "Matosade rumbles while it rains worms (" .. rain[4][0] .. ")")
+
+  -- teleport: Minä jumps 1500 px in one frame
+  local function jump(dx)
+    local start = #server.sent
+    world.entities[1].x = world.entities[1].x + dx
+    frame(20)
+    local pk = { 0, 0 }
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do pk[sc.Index + 1] = math.max(pk[sc.Index + 1], sc.Scalar) end
+      end
+    end
+    frame(90)
+    return pk
+  end
+  local long = jump(1500)
+  check(long[2] >= 0.9 and long[1] >= 0.75, "a long teleport jolts hard (" .. long[1] .. ", " .. long[2] .. ")")
+  local short = jump(-180)
+  check(short[2] > 0.4 and short[2] < long[2], "a short hop jolts less (" .. short[2] .. ")")
+  local walk = jump(4)
+  check(walk[2] == 0, "walking isn't teleporting")
+  -- right after casting a Teleport Bolt the jump is expected: no jolt
+  globals["spells_to_pleasure_shot_teleport"] = "1"
+  frame(2)
+  local bolt = jump(800)
+  check(bolt[2] == 0, "a Teleport Bolt's own jump doesn't jolt (" .. bolt[2] .. ")")
+  clock = clock + 4
+  toy_set("teleport", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = jump(-800 - 1500 + 180 - 4)
+  check(muted[2] == 0, "follows the toy's teleport level")
+  toy_set("teleport", nil)
+  world.entities[1].x = 0
+  frame(30)
 end
 
 -- 61. A new Intiface address in Mod Settings is used right away

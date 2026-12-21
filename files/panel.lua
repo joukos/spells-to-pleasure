@@ -74,14 +74,16 @@ local function percent(v) return tostring(math.floor(v * 100 + 0.5)) end
 
 -- Holding a mouse button on a value repeats the step: once at once, then
 -- again after HOLD_DELAY, then every HOLD_RATE seconds until it's let go.
--- A hold starts with the button's own click (or, if the game reports clicks
--- only on release, with the mouse held down over it) and then only needs the
--- mouse button to stay down: the game doesn't always say the mouse is still
--- over a widget while a button is held. A release after repeating doesn't
--- step once more.
+-- The game reports a right click when the button goes down but a left click
+-- only when it comes back up, and it may not say the mouse is over a widget
+-- while a button is held. So a hold starts either with the widget's click or
+-- with a mouse button going down while the mouse was over the widget (this
+-- frame or the last), and then only needs the button to stay down. A click
+-- reported on release after repeating doesn't step once more.
 M.HOLD_DELAY = 0.35
 M.HOLD_RATE = 0.06
 M.hold = nil
+local mouse = { prev_down = { false, false }, pressed = { false, false }, hover_prev = nil, hover_now = nil }
 local function mouse_down(btn)
   return InputIsMouseButtonDown and InputIsMouseButtonDown(btn) and true or false
 end
@@ -90,9 +92,20 @@ local function hovered(gui)
   local ok, _, _, h = pcall(GuiGetPreviousWidgetInfo, gui)
   return ok and h and true or false
 end
+-- Once per drawn frame: which buttons just went down, and what was hovered.
+local function mouse_frame()
+  for btn = 1, 2 do
+    local down = mouse_down(btn)
+    mouse.pressed[btn] = down and not mouse.prev_down[btn]
+    mouse.prev_down[btn] = down
+  end
+  mouse.hover_prev, mouse.hover_now = mouse.hover_now, nil
+end
 -- Returns "left", "right" or nil: a step to take this frame for widget `wid`.
 local function repeating(gui, ctx, wid, clicked, right)
   local now = ctx.now or 0
+  local over = hovered(gui)
+  if over then mouse.hover_now = wid end
   local h = M.hold
   local mine = h and h.id == wid
   local was_repeated = mine and h.repeated
@@ -103,22 +116,21 @@ local function repeating(gui, ctx, wid, clicked, right)
   if clicked or right then
     if was_repeated then return nil end
     local btn = clicked and 1 or 2
-    if not ctx.shift then
+    if not ctx.shift and not mine and mouse_down(btn) then
       M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
-      if ctx.debug then
-        ctx.debug("panel: click on " .. wid .. ", mouse button " .. btn .. (mouse_down(btn) and " down" or " not down"))
-      end
+    end
+    if ctx.debug then
+      ctx.debug("panel: click on " .. wid .. ", mouse button " .. btn .. (mouse_down(btn) and " down" or " not down"))
     end
     return btn == 1 and "left" or "right"
   end
   if ctx.shift then return nil end
-  if not h then
-    if hovered(gui) then
-      for btn = 1, 2 do
-        if mouse_down(btn) then
-          M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
-          break
-        end
+  if not h and (over or mouse.hover_prev == wid) then
+    for btn = 1, 2 do
+      if mouse.pressed[btn] then
+        M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
+        if ctx.debug then ctx.debug("panel: button " .. btn .. " went down on " .. wid) end
+        break
       end
     end
     return nil
@@ -185,11 +197,12 @@ end
 
 local COL0, PITCH = 124, 21
 local ROW_H = 22
-M.WIDTH = 567
+M.WIDTH = 588
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end
   id = 0
+  mouse_frame()
   if GuiIdPushString then GuiIdPushString(gui, "spells_to_pleasure_panel") end
   local P = ctx.profiles
   local sw, sh = GuiGetScreenDimensions(gui)

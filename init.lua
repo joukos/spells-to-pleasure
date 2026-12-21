@@ -106,7 +106,7 @@ local haptics_state = {
   hp_checked = -1,
   -- What every toy uses until it's changed for that toy in the [Toys] panel.
   defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
-               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1,
+               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1, teleport = 1,
                ui = 0, idle = 0, lift = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
@@ -419,6 +419,7 @@ local function read_game_events(t)
   local shot_power = take_global("spells_to_pleasure_shot_power")
   local lightning = take_global("spells_to_pleasure_shot_lightning") > 0
   local tentacle = take_global("spells_to_pleasure_shot_tentacle") > 0
+  if take_global("spells_to_pleasure_shot_teleport") > 0 then S.last_teleport_cast = t end
   local hit = take_global("spells_to_pleasure_hit")
   local explosive = take_global("spells_to_pleasure_hit_explosion") > 0
   local kick = take_global("spells_to_pleasure_kick")
@@ -503,6 +504,19 @@ local function read_game_events(t)
     S.kick_hook_checked = t
     ensure_kick_hook(player)
   end
+  -- Teleported: Minä jumped far in one frame, and not by a Teleport Bolt
+  -- cast in the last few seconds.
+  if player then
+    local x, y = EntityGetTransform(player)
+    if x and S.pos_player == player and S.pos_x then
+      local jump = math.sqrt((x - S.pos_x) ^ 2 + (y - S.pos_y) ^ 2)
+      if jump > 120 and t - (S.last_teleport_cast or -10) > 3 then
+        S.engine:teleport(t, jump)
+        debug_log("teleported %d px", jump)
+      end
+    end
+    S.pos_player, S.pos_x, S.pos_y = player, x, y
+  end
   for _, ev in ipairs(S.body:update(player)) do
     if ev.type == "land" then
       S.engine:land(t, ev.fall, ev.speed, ev.in_liquid)
@@ -551,6 +565,12 @@ local function read_game_events(t)
     elseif ev.type == "lightning" then
       S.engine:lightning(t, 0.8 / (1 + (ev.distance / 250) ^ 2))
       debug_log("lightning by another at %d px", ev.distance)
+    elseif ev.type == "chain" then
+      if t - (S.last_chain or -1) > 0.08 then
+        S.last_chain = t
+        S.engine:chain_zap(t, 1 / (1 + (ev.distance / 200) ^ 2))
+        debug_log("chain bolt jump at %d px", ev.distance)
+      end
     elseif ev.type == "tentacle" then
       -- Minä's own Tentacle cast already lashed through the shot hook; the
       -- Eldritch Portal's tentacles come only this way. At most one lash

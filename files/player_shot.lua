@@ -39,6 +39,14 @@ function shot(projectile_entity_id)
     if name:find("tentacle", 1, true) then GlobalsSetValue("spells_to_pleasure_shot_tentacle", "1") end
   end)
 
+  -- Teleport Bolt and friends: Minä is about to be moved on purpose, so the
+  -- jump that follows isn't a surprise teleport.
+  pcall(function()
+    if not EntityGetFilename then return end
+    local name = (EntityGetFilename(projectile_entity_id) or ""):match("([^/]*)%.xml$") or ""
+    if name:find("teleport", 1, true) then GlobalsSetValue("spells_to_pleasure_shot_teleport", "1") end
+  end)
+
   local count = tonumber(GlobalsGetValue("spells_to_pleasure_shot_count", "0")) or 0
   local best = tonumber(GlobalsGetValue("spells_to_pleasure_shot_power", "0")) or 0
   GlobalsSetValue("spells_to_pleasure_shot_count", tostring(count + 1))

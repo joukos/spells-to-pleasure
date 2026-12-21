@@ -51,9 +51,9 @@ that number, so what you feel matches what you see.
 
 | Event | How it feels |
 | ----- | ------------ |
-| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. Lightning bolts crack hard through both motors, with a short roll of thunder after. Tentacle spells uncoil, snap and writhe, and so do the tentacles an Eldritch Portal sends out. Sawblades (the disc spells, yours or not) whir as they come close, the Giga and Omega discs hardest. Spiral Shot hums low as it swirls past. |
+| Wand shots | A short tick, stronger for spells with more damage, bigger explosions or more recoil, and for multicasts. Lightning bolts crack hard through both motors, with a short roll of thunder after. Tentacle spells uncoil, snap and writhe, and so do the tentacles an Eldritch Portal sends out. Sawblades (the disc spells, yours or not) whir as they come close, the Giga and Omega discs hardest. Spiral Shot hums low as it swirls past. Chain Bolt zaps every time it jumps to a new target. |
 | Explosions | Anything that explodes on screen, yours or not, sized by the game's own screen shake and its distance. It lands on one motor and rolls to the other; rockets and bigger leave a rumble rocking between them. |
-| Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. A low, grinding churn while a black hole is eating through the world on screen, and smooth outward swells while a white hole pushes it away. A deep, heaving rumble when a worm comes near, harder for bigger worms. |
+| Earthquakes and big events | A tremor for the game's long screen shakes: the Holy Mountain collapsing, meteor and other rains, boss attacks, the Earthquake spell. A low, grinding churn while a black hole is eating through the world on screen, and smooth outward swells while a white hole pushes it away. A deep, heaving rumble when a worm comes near, harder for bigger worms, and while Matosade rains them down. |
 | Kicks | A medium punch when Minä's kick connects with a creature, item, prop or rock. With the Telekinetic Kick perk: a soft swell when an object lifts, and a whoosh when it's thrown. |
 | Landing | A low thud sized by how far Minä fell. Small hops don't count. |
 | Liquids | A soft splash with ripples when falling in, then a slow wave while you're in it: deeper and slower with your head under, slower in oil, fizzy in acid. |
@@ -61,6 +61,7 @@ that number, so what you feel matches what you see.
 | Low health and air | A heartbeat below 25% health, faster as it drops. When your air runs low under water, a drowning countdown: two notes alternating between the motors, faster and stronger until you surface. |
 | Electricity | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. Near a plasma beam, yours or the world's: a hot sizzle that rises sharply as you get closer to the beam. |
 | Circle spells | Each Circle spell has its own gentle feel as you come close: Fervour throbs, Buoyancy floats, Shielding hums, Stillness ticks now and then, Displacement flickers between the motors, and so on. A little stronger while you stand inside one. |
+| Being teleported | A sudden, strong jolt that fades over about a second when something moves you: Teleportitis, portals, Swapper, an enemy. Longer jumps hit harder. Your own Teleport Bolt only gives its cast tick. |
 | Gold | A short, bright "ba-ding" when you pick up gold, a bit brighter for big nuggets. A stream of pickups bings a few times a second at most, and softer while it lasts. |
 | Death | A slow, somber wave of fading echoes. |
 | Inventory clicks | Optional, off by default (turn it up per toy in the [Toys] panel): short clicks when you open the inventory, move spells or switch wands. Nice for letting spectators feel your wand building. |

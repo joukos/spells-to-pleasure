@@ -202,6 +202,31 @@ function Engine:lightning(now, strength)
   self:pulse(now, "ambient", 0.5 * s, 0.08, 0.12, 0.55, 0.2, E)
 end
 
+-- A Chain Bolt jumping to its next target: a sharp, short zap through both
+-- motors. strength 0..1 by distance.
+function Engine:chain_zap(now, strength)
+  local s = math.max(0, math.min(1, strength or 1))
+  if s < 0.05 then return end
+  local E = "shots"
+  self:pulse(now, "impulse", 0.8 * s, 0.003, 0.03, 0.07, nil, E)
+  self:pulse(now, "ambient", 0.5 * s, 0.003, 0.02, 0.08, nil, E)
+end
+
+-- Being teleported (not by your own Teleport Bolt: by Teleportitis, a
+-- portal, Swapper, an enemy...): a sudden, strong jolt through both motors
+-- that fades over about a second. A longer jump hits harder: about 55% for
+-- a short hop of 150 px, full from about 1200 px.
+function M.teleport_strength(distance)
+  local s = 0.55 + 0.15 * math.log(math.max(1, distance / 150)) / math.log(2)
+  return math.max(0.55, math.min(1, s))
+end
+function Engine:teleport(now, distance)
+  local s = M.teleport_strength(distance or 1200)
+  local E = "teleport"
+  self:pulse(now, "impulse", 1.0 * s, 0.004, 0.04, 0.9, nil, E)
+  self:pulse(now, "ambient", 0.9 * s, 0.004, 0.06, 1.0, nil, E)
+end
+
 -- A tentacle lashing out: it uncoils on the steady motor, snaps hard on the
 -- hits motor as it strikes, then writhes back between the motors. strength
 -- 0..1 (default 1) for tentacles farther away, like the Eldritch Portal's.

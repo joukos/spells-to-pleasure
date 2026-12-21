@@ -49,6 +49,7 @@ function M.new()
     circles = {},      -- entity id -> info for Circle spells
     circle = nil,      -- strongest circle: { style, level 0..1, inside }
     worm_sizes = {},   -- worm entity id -> size 0..1
+    worm_rains = {},   -- entity id -> info for Matosade (worm rain) spells
     worm = 0,          -- nearest worm, 0..1
     report_files = false, -- report each new projectile file once (for the log)
     seen_files = {},
@@ -136,6 +137,8 @@ local function inspect(id, player)
     local name = file:match("([^/]*)%.xml$") or ""
     info.saw = M.SAW_FILES[name]
     info.spiral = M.SPIRAL_FILES[name]
+    info.chain = M.CHAIN_FILES[name]
+    info.worm_source = M.WORM_SOURCES[name]
     info.circle = M.CIRCLE_FILES[name]
     if info.circle then
       local area = EntityGetFirstComponentIncludingDisabled(id, "GameAreaEffectComponent")
@@ -193,6 +196,7 @@ end
 --   { type = "quake", distance = px }      the Earthquake spell took effect
 --   { type = "lightning", distance = px }  someone else's lightning bolt
 --   { type = "tentacle", distance = px, by_player = bool }  a new tentacle
+--   { type = "chain", distance = px }      a Chain Bolt jump
 --   { type = "new_file", file = path }     with report_files on: a kind of
 --                                          projectile not seen before
 -- and keeps self.black_hole, self.white_hole, self.plasma, self.saw,
@@ -221,6 +225,9 @@ function Watch:update(now, player)
       if info and info.kind == "quake" and not self.first_scan then
         local x, y = EntityGetTransform(id)
         events[#events + 1] = { type = "quake", distance = math.sqrt((x - px) ^ 2 + (y - py) ^ 2) }
+      elseif info and info.kind == "projectile" and info.chain and not self.first_scan then
+        local x, y = EntityGetTransform(id)
+        events[#events + 1] = { type = "chain", distance = math.sqrt((x - px) ^ 2 + (y - py) ^ 2) }
       elseif info and info.kind == "projectile" and info.tentacle and not self.first_scan then
         local x, y = EntityGetTransform(id)
         events[#events + 1] = { type = "tentacle", by_player = info.by_player,
@@ -245,6 +252,7 @@ function Watch:update(now, player)
     if info and info.laser then self.lasers[id] = info end
     if info and info.saw then self.saws[id] = info end
     if info and info.spiral then self.spirals[id] = info end
+    if info and info.worm_source then self.worm_rains[id] = info end
     if info and info.circle then self.circles[id] = info end
   end
 
@@ -376,6 +384,17 @@ function Watch:update(now, player)
     local level = M.worm_level(size, math.sqrt((x - px) ^ 2 + (y - py) ^ 2))
     if level > self.worm then self.worm = level end
   end
+  -- Matosade: the worms it drops come from high above, so the spell itself
+  -- rumbles like a big worm while it's raining them.
+  for id, info in pairs(self.worm_rains) do
+    if EntityGetIsAlive(id) then
+      local x, y = EntityGetTransform(id)
+      local level = M.worm_level(info.worm_source, math.sqrt((x - px) ^ 2 + (y - py) ^ 2))
+      if level > self.worm then self.worm = level end
+    else
+      self.worm_rains[id] = nil
+    end
+  end
 
   -- Forget entities that are gone so the cache does not grow forever.
   self.cleanup_counter = (self.cleanup_counter or 0) + 1
@@ -433,6 +452,12 @@ function M.circle_level(radius, d)
   if out > M.CIRCLE_CUTOFF then return 0, false end
   return 1 / (1 + (out / M.CIRCLE_FADE) ^ 2), false
 end
+
+-- Chain Bolt: each new bolt and each jump's little blast is a zap.
+M.CHAIN_FILES = { chain_bolt = true, chain_bolt_explosion = true }
+
+-- Spells that bring worms, felt like a worm of this size: Matosade.
+M.WORM_SOURCES = { worm_rain = 0.8 }
 
 -- Worms: felt from this far (pixels), more for bigger worms.
 M.WORM_CUTOFF = 400
