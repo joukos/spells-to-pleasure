@@ -63,15 +63,112 @@ end
 local function tooltip(gui, title, desc)
   if GuiTooltip then GuiTooltip(gui, title, desc or "") end
 end
+-- Widget ids must stay the same from frame to frame: the game animates a
+-- widget by its id, and an id that shifts to another widget makes the
+-- panel twitch. So an empty rectangle still uses up its id.
 local function rect(gui, x, y, w, h, r, g, b, a, depth)
+  local wid = nid()
   if w <= 0 or h <= 0 then return end
   color(gui, r, g, b, a)
   z(gui, depth or -104)
-  GuiImage(gui, nid(), x, y, PX, 1, w, h)
+  GuiImage(gui, wid, x, y, PX, 1, w, h)
 end
 
 local function percent(v) return tostring(math.floor(v * 100 + 0.5)) end
 
+-- Holding a mouse button on a value repeats the step: once at once, then
+-- again after HOLD_DELAY, then every HOLD_RATE seconds until it's let go.
+-- The game reports a right click when the button goes down but a left click
+-- only when it comes back up, and it may not say the mouse is over a widget
+-- while a button is held. So a hold starts either with the widget's click or
+-- with a mouse button going down while the mouse was over the widget (this
+-- frame or the last), and then only needs the button to stay down. A click
+-- reported on release after repeating doesn't step once more.
+M.HOLD_DELAY = 0.35
+M.HOLD_RATE = 0.06
+M.hold = nil
+local mouse = { prev_down = { false, false }, pressed = { false, false }, hover_prev = nil, hover_now = nil }
+local function mouse_down(btn)
+  return InputIsMouseButtonDown and InputIsMouseButtonDown(btn) and true or false
+end
+-- The mouse in GUI coordinates. InputGetMousePosOnScreen gives it on a
+-- 1280x720 screen whatever the window size; the GUI is usually half that.
+-- (Not the VIRTUAL_RESOLUTION magic numbers: those are the world camera's.)
+local function mouse_pos(gui)
+  if not InputGetMousePosOnScreen then return nil end
+  local ok, mx, my = pcall(InputGetMousePosOnScreen)
+  if not ok or not mx then return nil end
+  local sw, sh = GuiGetScreenDimensions(gui)
+  return mx * sw / 1280, my * sh / 720
+end
+-- Is the mouse over the widget just drawn? The game's own answer doesn't
+-- come for every widget, so the widget's box (x, y, w, h) is checked too.
+local function hovered(gui, box)
+  if GuiGetPreviousWidgetInfo then
+    local ok, _, _, h = pcall(GuiGetPreviousWidgetInfo, gui)
+    if ok and h then return true end
+  end
+  if box then
+    local mx, my = mouse_pos(gui)
+    if mx and mx >= box[1] and mx < box[1] + box[3] and my >= box[2] and my < box[2] + box[4] then
+      return true
+    end
+  end
+  return false
+end
+-- Once per drawn frame: which buttons just went down, and what was hovered.
+local function mouse_frame()
+  for btn = 1, 2 do
+    local down = mouse_down(btn)
+    mouse.pressed[btn] = down and not mouse.prev_down[btn]
+    mouse.prev_down[btn] = down
+  end
+  mouse.hover_prev, mouse.hover_now = mouse.hover_now, nil
+end
+-- Returns "left", "right" or nil: a step to take this frame for widget `wid`.
+local function repeating(gui, ctx, wid, clicked, right, box)
+  local now = ctx.now or 0
+  local over = hovered(gui, box)
+  if over then mouse.hover_now = wid end
+  local h = M.hold
+  local mine = h and h.id == wid
+  local was_repeated = mine and h.repeated
+  if mine and not mouse_down(h.btn) then
+    if ctx.debug then ctx.debug("panel: hold ended on " .. wid .. (h.repeated and " after repeating" or " before repeating")) end
+    M.hold, h, mine = nil, nil, false
+  end
+  if clicked or right then
+    if was_repeated then return nil end
+    local btn = clicked and 1 or 2
+    if not ctx.shift and not mine and mouse_down(btn) then
+      M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
+    end
+    if ctx.debug then
+      local mx, my = mouse_pos(gui)
+      ctx.debug(string.format("panel: click on %s, mouse button %d %s, mouse at %s, box %s, over %s",
+        wid, btn, mouse_down(btn) and "down" or "not down",
+        mx and string.format("%.0f,%.0f", mx, my) or "?",
+        box and string.format("%d,%d %dx%d", box[1], box[2], box[3], box[4]) or "?", tostring(over)))
+    end
+    return btn == 1 and "left" or "right"
+  end
+  if ctx.shift then return nil end
+  if not h and (over or mouse.hover_prev == wid) then
+    for btn = 1, 2 do
+      if mouse.pressed[btn] then
+        M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
+        if ctx.debug then ctx.debug("panel: button " .. btn .. " went down on " .. wid) end
+        break
+      end
+    end
+    return nil
+  end
+  if mine and now >= h.next then
+    h.next = now + M.HOLD_RATE
+    h.repeated = true
+    return h.btn == 1 and "left" or "right"
+  end
+end
 
 local function describe(f, v, own)
   local value = (not v or v <= 0) and "off" or (percent(v) .. "%")
@@ -79,11 +176,13 @@ local function describe(f, v, own)
   local how
   if f.kind == "gain" then
     how = "100% = normal strength, 200% = double."
+  elseif f.id == "lift" then
+    how = "Anything that plays starts from this level instead of from zero.\nFor weak motors (gamepads) that barely move when run softly.\nSilence stays silent."
   else
     how = "Strength of this effect on its own."
   end
   return f.label .. ": " .. value .. " (" .. from .. ")",
-    how .. "\nLeft click: +" .. percent(f.step) .. "%   Right click: -" .. percent(f.step) .. "%"
+    how .. "\nLeft click: +" .. percent(f.step) .. "%   Right click: -" .. percent(f.step) .. "% (hold to repeat)"
     .. "\nShift+left click: off / back on   Shift+right click: back to default"
 end
 
@@ -95,14 +194,13 @@ local function cell(gui, ctx, key, f, x, y)
   z(gui, -102)
   clickable(gui)
   local clicked, right = GuiImageButton(gui, nid(), x, y, "", CELL)
+  local step = repeating(gui, ctx, key .. "|" .. f.id, clicked, right, { x, y, CELL_W, 12 })
   tooltip(gui, describe(f, v, own))
   -- bar: fills to the top at the field's maximum; gains mark 100% halfway
   local h = math.floor(10 * math.min(1, v / f.max) + 0.5)
-  if h > 0 then
-    local strong = f.kind == "gain" and v > 1
-    if strong then rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.86, 0.35, 0.67, 0.9)
-    else rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.59, 0.24, 0.47, 0.9) end
-  end
+  local strong = f.kind == "gain" and v > 1
+  if strong then rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.86, 0.35, 0.67, 0.9)
+  else rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.59, 0.24, 0.47, 0.9) end
   if v <= 0 then
     text(gui, x + 6, y + 1, "-", 0.45, 0.42, 0.4)
   else
@@ -117,19 +215,20 @@ local function cell(gui, ctx, key, f, x, y)
 
   if clicked and ctx.shift then P:toggle_off(key, f.id, ctx.defaults)
   elseif right and ctx.shift then P:set(key, f.id, nil)
-  elseif clicked then P:adjust(key, f.id, 1, ctx.defaults)
-  elseif right then P:adjust(key, f.id, -1, ctx.defaults)
+  elseif step == "left" then P:adjust(key, f.id, 1, ctx.defaults)
+  elseif step == "right" then P:adjust(key, f.id, -1, ctx.defaults)
   else return false end
   return true
 end
 
 local COL0, PITCH = 124, 21
 local ROW_H = 22
-M.WIDTH = 525
+M.WIDTH = 588
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end
   id = 0
+  mouse_frame()
   if GuiIdPushString then GuiIdPushString(gui, "spells_to_pleasure_panel") end
   local P = ctx.profiles
   local sw, sh = GuiGetScreenDimensions(gui)
@@ -209,10 +308,12 @@ function M.draw(gui, ctx)
     -- overall strength
     local all, own_all = P:get(key, "all", ctx.defaults)
     local fa = M.FIELD_BY_ID.all
-    if button(gui, xa - 4, y + 1, "<", 0.5, 0.48, 0.45) then P:adjust(key, "all", -1, ctx.defaults) changed = true end
+    local down_click = button(gui, xa - 4, y + 1, "<", 0.5, 0.48, 0.45)
+    if repeating(gui, ctx, key .. "|all<", down_click, false, { xa - 4, y + 1, 7, 10 }) then P:adjust(key, "all", -1, ctx.defaults) changed = true end
     if own_all then text(gui, xa + 4, y + 1, percent(all or 0) .. "%", 0.94, 0.78, 0.43)
     else text(gui, xa + 4, y + 1, percent(all or 0) .. "%", 0.72, 0.7, 0.66) end
-    if button(gui, xa + 30, y + 1, ">", 0.5, 0.48, 0.45) then P:adjust(key, "all", 1, ctx.defaults) changed = true end
+    local up_click = button(gui, xa + 30, y + 1, ">", 0.5, 0.48, 0.45)
+    if repeating(gui, ctx, key .. "|all>", up_click, false, { xa + 30, y + 1, 7, 10 }) then P:adjust(key, "all", 1, ctx.defaults) changed = true end
     tooltip(gui, "Overall strength " .. percent(all or 0) .. "%", "Steps of " .. percent(fa.step) .. "%.")
 
     -- hits motor

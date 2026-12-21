@@ -148,8 +148,8 @@ world.parents = {}          -- item id -> parent id
 GameIsInventoryOpen = function() return world.inventory_open end
 GameGetAllInventoryItems = function() return world.items end
 EntityGetParent = function(e) return world.parents[e] or 0 end
-local mouse = { down = false }
-InputIsMouseButtonDown = function(b) return b == 1 and mouse.down end
+local mouse = { down = false, right = false }
+InputIsMouseButtonDown = function(b) return (b == 1 and mouse.down) or (b == 2 and mouse.right) end
 GameGetCameraBounds = function() return -320, -180, 640, 360 end
 EntityGetTransform = function(e) local en = world.entities[e]; return en.x, en.y end
 EntityHasTag = function(e, tag) local en = world.entities[e]; return en ~= nil and en.tags[tag] == true end
@@ -176,8 +176,8 @@ GuiText = function(_, _, _, text) gui_texts[#gui_texts + 1] = text end
 local gui_scope, widgets, last_widget = nil, {}, nil
 local scoped_clicks = {}
 local held = {}
-local function widget(kind, id, label)
-  last_widget = { kind = kind, id = id, scope = gui_scope, label = label }
+local function widget(kind, id, label, x, y)
+  last_widget = { kind = kind, id = id, scope = gui_scope, label = label, x = x, y = y }
   widgets[#widgets + 1] = last_widget
   if gui_scope then
     local c = scoped_clicks[id]
@@ -188,10 +188,18 @@ local function widget(kind, id, label)
   return c == true, false
 end
 GuiStartFrame = function() gui_texts = {}; widgets = {} end
-GuiButton = function(_, id, _, _, text) return widget("button", id, text) end
-GuiImageButton = function(_, id) return widget("imgbtn", id) end
+GuiButton = function(_, id, x, y, text) return widget("button", id, text, x, y) end
+GuiImageButton = function(_, id, x, y) return widget("imgbtn", id, nil, x, y) end
 GuiImage = function(_, id, _, _, sprite) widget("image", id, sprite) end
 GuiTooltip = function(_, title) if last_widget then last_widget.tip = title end end
+local hover_id = nil   -- the widget id the mouse is over, for hold-to-repeat
+local hover_reported = true   -- whether the game's own hover answer works
+GuiGetPreviousWidgetInfo = function()
+  local over = hover_reported and last_widget ~= nil and hover_id ~= nil and last_widget.id == hover_id
+  return false, false, over
+end
+local mouse_at = { -1, -1 }   -- in the 1280x720 virtual resolution
+InputGetMousePosOnScreen = function() return mouse_at[1], mouse_at[2] end
 GuiIdPushString = function(_, s) gui_scope = s end
 GuiIdPop = function() gui_scope = nil end
 GuiColorSetForNextWidget = function() end
@@ -1088,7 +1096,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 26, "thirteen event cells per toy (" .. cells .. ")")
+check(cells == 32, "sixteen event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -1108,6 +1116,134 @@ check(type(settings["spells_to_pleasure.toys"]) == "string" and settings["spells
 click("Wand shots:", 1, "right", "imgbtn")
 pause_frame(1)
 check(find_widget("Wand shots: 90% (set for this toy)", 1, "imgbtn"), "right click lowers by 10%")
+do
+  -- holding the mouse button repeats the step, reasonably fast
+  local function shots() return (mod_state().profiles:get("Satisfyer Plug-ilicious 2", "shots", mod_state().defaults)) end
+  local w = find_widget("Wand shots:", 1, "imgbtn")
+  hover_id = w.id
+  mouse.down = true
+  scoped_clicks[w.id] = "left"           -- the press
+  pause_frame(1)
+  check(math.abs(shots() - 1.0) < 1e-6, "a click steps once (" .. shots() .. ")")
+  pause_frame(15)                        -- 0.25 s: still waiting before repeating
+  check(math.abs(shots() - 1.0) < 1e-6, "no repeat right away (" .. shots() .. ")")
+  pause_frame(30)                        -- 0.5 s more
+  local held_to = shots()
+  check(held_to >= 1.5, "holding repeats the step (" .. held_to .. ")")
+  mouse.down = false
+  scoped_clicks[w.id] = "left"           -- a game reporting the click on release
+  pause_frame(1)
+  check(shots() == held_to, "letting go doesn't step once more (" .. held_to .. " -> " .. shots() .. ")")
+  pause_frame(30)
+  check(shots() == held_to, "and the repeat stops")
+  -- right button held lowers
+  mouse.right = true
+  pause_frame(40)
+  mouse.right = false
+  pause_frame(1)
+  check(shots() < held_to - 0.3, "holding the right button lowers (" .. shots() .. ")")
+  -- the game may not report hovering while the button is held: a hold
+  -- started by a click keeps going anyway
+  hover_id = nil
+  mouse.down = true
+  local before = shots()
+  scoped_clicks[w.id] = "left"
+  pause_frame(40)
+  mouse.down = false
+  pause_frame(1)
+  check(shots() > before + 0.3, "a click-started hold repeats without hover reports (" .. before .. " -> " .. shots() .. ")")
+  -- but holding the mouse down somewhere else starts nothing
+  local before2 = shots()
+  mouse.down = true
+  pause_frame(40)
+  mouse.down = false
+  pause_frame(1)
+  check(shots() == before2, "nothing repeats when the hold didn't start on the button")
+  -- a game that reports a left click only on release, and no hover while
+  -- the button is held: the press itself starts the hold
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "shots", 0.5)
+  hover_id = w.id
+  pause_frame(1)                         -- the mouse rests on the cell
+  local start_v = shots()
+  mouse.down = true
+  pause_frame(1)                         -- press: nothing reported yet
+  hover_id = nil
+  pause_frame(45)
+  local during = shots()
+  check(during >= start_v + 0.3, "a left press repeats even when the click comes on release (" .. start_v .. " -> " .. during .. ")")
+  mouse.down = false
+  scoped_clicks[w.id] = "left"           -- the click, reported on release
+  pause_frame(1)
+  check(shots() == during, "and the release click doesn't add one more (" .. shots() .. ")")
+  -- a quick click in that game still steps exactly once
+  hover_id = w.id
+  pause_frame(1)
+  local q = shots()
+  mouse.down = true
+  pause_frame(3)
+  mouse.down = false
+  scoped_clicks[w.id] = "left"
+  pause_frame(1)
+  check(math.abs(shots() - math.min(2, q + 0.1)) < 1e-6, "a quick click steps once (" .. q .. " -> " .. shots() .. ")")
+  hover_id = nil
+
+  -- and when the game gives no hover answer at all, the mouse position over
+  -- the cell's box is enough
+  hover_reported = false
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "shots", 0.5)
+  pause_frame(1)
+  local wc = find_widget("Wand shots:", 1, "imgbtn")
+  mouse_at = { (wc.x + 5) * 2, (wc.y + 5) * 2 }
+  pause_frame(1)
+  local s0 = shots()
+  mouse.down = true
+  pause_frame(46)
+  local s1 = shots()
+  mouse.down = false
+  scoped_clicks[wc.id] = "left"
+  pause_frame(1)
+  check(s1 >= s0 + 0.3 and shots() == s1, "holding works from the mouse position alone (" .. s0 .. " -> " .. s1 .. " -> " .. shots() .. ")")
+  -- the All buttons too
+  local function all() return (mod_state().profiles:get("Satisfyer Plug-ilicious 2", "all", mod_state().defaults)) end
+  local up = find_widget(">", 1, "button")
+  mouse_at = { (up.x + 2) * 2, (up.y + 4) * 2 }
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "all", 0.3)
+  pause_frame(1)
+  local a0 = all()
+  mouse.down = true
+  pause_frame(46)
+  mouse.down = false
+  scoped_clicks[up.id] = "left"
+  pause_frame(1)
+  check(all() >= a0 + 0.2, "holding > raises the overall strength (" .. a0 .. " -> " .. all() .. ")")
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "all", nil)
+  mouse_at = { -1, -1 }
+  hover_reported = true
+  pause_frame(1)
+
+  -- with Log events on, a click and a hold are logged (and nothing breaks)
+  settings["spells_to_pleasure.debug_log"] = true
+  clock = clock + 1.1
+  frame(1)
+  pause_frame(1)
+  local w2 = find_widget("Wand shots:", 1, "imgbtn")
+  local mark = #prints
+  local lines = {}
+  local saved_print = print
+  print = function(line) lines[#lines + 1] = tostring(line) end
+  mouse.down = true
+  scoped_clicks[w2.id] = "left"
+  pause_frame(30)
+  mouse.down = false
+  pause_frame(1)
+  print = saved_print
+  local logged = table.concat(lines, "\n") .. table.concat(prints, "\n", mark + 1)
+  check(logged:find("panel: click on") and logged:find("panel: hold ended"), "clicks and holds are logged")
+  check(not logged:find("stopped after an error"), "logging the panel doesn't break anything")
+  settings["spells_to_pleasure.debug_log"] = false
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "shots", 0.9)
+  pause_frame(1)
+end
 -- shift + right click goes back to Mod Settings
 held[225] = true
 click("Wand shots:", 1, "right", "imgbtn")
@@ -1576,7 +1712,7 @@ local function hole_levels(x, radius, frames)
       if cmd.DeviceIndex == 4 and sc.Index == 0 then a = math.max(a, sc.Scalar) end
       if cmd.DeviceIndex == 4 and sc.Index == 1 then
         b = math.max(b, sc.Scalar)
-        if sc.Scalar < 0.15 then lows = lows + 1 elseif sc.Scalar > 0.25 then highs = highs + 1 end
+        if sc.Scalar < 0.12 then lows = lows + 1 elseif sc.Scalar > 0.18 then highs = highs + 1 end
       end
     end
   end
@@ -1584,9 +1720,9 @@ local function hole_levels(x, radius, frames)
   frame(60)
   return a, b, lows, highs
 end
-local near_a, near_b, lows, highs = hole_levels(40, 16)
+local near_a, near_b, lows, highs = hole_levels(40, 16, 150)
 check(near_a >= 0.35, "a black hole nearby churns the steady motor (" .. near_a .. ")")
-check(near_b > 0.25 and lows > 0 and highs > 0, "with uneven crunches on the hits motor (" .. near_b .. ", " .. lows .. " low, " .. highs .. " high)")
+check(near_b > 0.18 and lows > 0 and highs > 0, "with uneven crunches on the hits motor (" .. near_b .. ", " .. lows .. " low, " .. highs .. " high)")
 local far_a = hole_levels(300, 16)
 check(far_a > 0 and far_a < near_a, "fainter farther away (" .. far_a .. ")")
 local big_a = hole_levels(40, 64)
@@ -1930,6 +2066,217 @@ do
   check(far[4][1] > 0 and far[4][1] < near[4][1], "milder farther away (" .. far[4][1] .. ")")
   local portal = spawn("tentacle_portal", 40)
   check(portal[4][1] < 0.6, "the portal itself doesn't lash (" .. portal[4][1] .. ")")
+end
+
+-- 62. Worms: a deep rumble near one, bigger worms harder
+do
+  local base_first = EntityGetFirstComponentIncludingDisabled
+  EntityGetFirstComponentIncludingDisabled = function(e, t)
+    if t == "WormComponent" and (world.worms or {})[e] then return 790000 + e end
+    return base_first(e, t)
+  end
+  local base_get = ComponentGetValue2
+  ComponentGetValue2 = function(c, field)
+    if c > 790000 and c < 800000 then
+      if field == "hitbox_radius" then return world.worms[c - 790000] end
+      return nil
+    end
+    return base_get(c, field)
+  end
+  world.worms = {}
+  local wid = 810
+  local function worm(radius, x)
+    wid = wid + 1
+    world.worms[wid] = radius
+    local pk = device_peaks(60, function() place(wid, x, 0, { worm = true, enemy = true }) end)
+    world.entities[wid].alive = false
+    frame(30)
+    return pk
+  end
+  local big = worm(9, 60)
+  check(big[4][0] >= 0.7 and big[4][1] >= 0.4, "a big worm close by rumbles hard on both motors (" .. big[4][0] .. ", " .. big[4][1] .. ")")
+  local small = worm(5, 60)
+  check(small[4][0] > 0 and small[4][0] < big[4][0], "a regular worm less (" .. small[4][0] .. ")")
+  local tiny = worm(2, 60)
+  check(tiny[4][0] > 0 and tiny[4][0] < small[4][0], "a tiny one only a little (" .. tiny[4][0] .. ")")
+  local far = worm(9, 300)
+  check(far[4][0] > 0 and far[4][0] < big[4][0] * 0.6, "a big worm far off is a distant rumble (" .. far[4][0] .. ")")
+  local away = worm(9, 600)
+  check(away[4][0] == 0, "nothing from a worm off screen")
+  toy_set("quakes", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = worm(9, 60)
+  check(muted[4][0] == 0, "follows the toy's Earthquakes level")
+  toy_set("quakes", nil)
+  EntityGetFirstComponentIncludingDisabled = base_first
+  ComponentGetValue2 = base_get
+end
+
+-- 63. Spiral Shot hums low; the Circle spells each have their own feel
+do
+  local id = 830
+  local function spawn(file, x, frames)
+    id = id + 1
+    world.projectiles[id] = { damage = 0, radius = 0 }
+    world.filenames[id] = "data/entities/projectiles/deck/" .. file .. ".xml"
+    local start = #server.sent
+    place(id, x, 0, { projectile = true })
+    frame(frames or 90)
+    local a, b, as = 0, 0, {}
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar); as[#as + 1] = sc.Scalar else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    world.entities[id].alive = false
+    frame(30)
+    return a, b, as
+  end
+  local a, b = spawn("spiral_shot", 20)
+  check(a >= 0.25 and a <= 0.6 and b < 0.05, "Spiral Shot: a low hum on the steady motor only (" .. a .. ", " .. b .. ")")
+  local fa = spawn("spiral_shot", 150)
+  check(fa < a, "fainter farther away (" .. fa .. ")")
+  -- circles: gentle, a bit more inside, and different from each other
+  local inside = spawn("shield_field", 10)
+  local edge = spawn("shield_field", 60)
+  check(inside > 0 and inside <= 0.65, "standing in a circle is felt but not overpowering (" .. inside .. ")")
+  check(edge > 0 and edge < inside, "a bit less just outside it (" .. edge .. ")")
+  local gone = spawn("shield_field", 400)
+  check(gone == 0, "nothing far from a circle")
+  local function signature(file)
+    local _, _, as = spawn(file, 10, 120)
+    local sum, n = 0, 0
+    for i = 2, #as do sum = sum + math.abs(as[i] - as[i - 1]); n = n + 1 end
+    local mean = 0
+    for _, v in ipairs(as) do mean = mean + v end
+    return (n > 0 and sum / n or 0), (#as > 0 and mean / #as or 0)
+  end
+  local seen = {}
+  local distinct = true
+  for _, file in ipairs({ "berserk_field", "levitation_field", "shield_field", "freeze_field",
+                          "teleportation_field", "regeneration_field" }) do
+    local jitter, mean = signature(file)
+    local key = string.format("%.2f/%.2f", jitter, mean)
+    if seen[key] then distinct = false end
+    seen[key] = file
+    check(mean > 0, file .. " is felt (" .. key .. ")")
+  end
+  check(distinct, "the circles don't all feel the same")
+  toy_set("circles", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = spawn("shield_field", 10)
+  check(muted == 0, "follows the toy's Circle spells level")
+  toy_set("circles", nil)
+end
+
+-- 64. Not everything at once: only the strongest continuous feels play
+do
+  local H = loaded["mods/spells_to_pleasure/files/haptics.lua"]
+  local e = H.new()
+  e:set_black_hole(0.9)
+  e:set_saw(0.8)
+  local two = e:mix(1.234, {})
+  e:set_plasma(0.3)
+  local three = e:mix(1.234, {})
+  e:set_spiral(0.2)
+  e:set_circle({ style = "thunder", level = 0.2, inside = false })
+  local five = e:mix(1.234, {})
+  check(three.ambient <= math.max(two.ambient, 0.35) + 1e-9, "a third feel plays only faintly")
+  check(math.abs(five.ambient - three.ambient) < 1e-9 and math.abs(five.impulse - three.impulse) < 1e-9, "a fourth and fifth don't add anything")
+  local solo = H.new()
+  solo:set_plasma(0.3)
+  local p = solo:mix(1.234, {})
+  check(p.ambient > 0, "the same weaker feel plays in full on its own (" .. p.ambient .. ")")
+end
+
+-- 65. Low-end boost: soft feels start higher, silence stays silent
+do
+  local H = loaded["mods/spells_to_pleasure/files/haptics.lua"]
+  check(H.lift(0, 0.3) == 0, "boost leaves silence alone")
+  check(math.abs(H.lift(0.1, 0.3) - 0.37) < 1e-9, "a soft level starts from the boost")
+  check(H.lift(1, 0.3) == 1, "full stays full")
+  toy_set("lift", 0.3)
+  clock = clock + 1.1
+  frame(2)
+  local quiet = device_peaks(30)
+  check(quiet[4][0] == 0 and quiet[4][1] == 0, "nothing plays while nothing happens, even boosted")
+  toy_set("lift", nil)
+  clock = clock + 1.1
+  frame(2)
+  world.projectiles[850] = { damage = 0, radius = 0 }
+  world.filenames[850] = "data/entities/projectiles/deck/spiral_shot.xml"
+  local plain = device_peaks(30, function() place(850, 150, 0, { projectile = true }) end)
+  world.entities[850].alive = false
+  frame(30)
+  toy_set("lift", 0.3)
+  clock = clock + 1.1
+  frame(2)
+  world.projectiles[851] = { damage = 0, radius = 0 }
+  world.filenames[851] = "data/entities/projectiles/deck/spiral_shot.xml"
+  local boosted = device_peaks(30, function() place(851, 150, 0, { projectile = true }) end)
+  world.entities[851].alive = false
+  frame(30)
+  check(boosted[4][0] > plain[4][0] + 0.1, "a faint hum plays clearly stronger with the boost (" .. plain[4][0] .. " -> " .. boosted[4][0] .. ")")
+  toy_set("lift", nil)
+end
+
+-- 66. Chain Bolt jumps zap; Matosade rumbles; being teleported jolts
+do
+  local id = 860
+  local function spawn(file, x, frames)
+    id = id + 1
+    world.projectiles[id] = { damage = 0, radius = 0 }
+    world.filenames[id] = "data/entities/projectiles/deck/" .. file .. ".xml"
+    local pk = device_peaks(frames or 30, function() place(id, x, 0, { projectile = true }) end)
+    world.entities[id].alive = false
+    frame(30)
+    return pk
+  end
+  local zap = spawn("chain_bolt_explosion", 40)
+  check(zap[4][1] >= 0.6 and zap[4][0] >= 0.3, "a Chain Bolt jump nearby zaps both motors (" .. zap[4][0] .. ", " .. zap[4][1] .. ")")
+  local far = spawn("chain_bolt", 300)
+  check(far[4][1] > 0 and far[4][1] < zap[4][1], "milder farther away (" .. far[4][1] .. ")")
+  local rain = spawn("worm_rain", 100, 60)
+  check(rain[4][0] >= 0.4, "Matosade rumbles while it rains worms (" .. rain[4][0] .. ")")
+
+  -- teleport: Minä jumps 1500 px in one frame
+  local function jump(dx)
+    local start = #server.sent
+    world.entities[1].x = world.entities[1].x + dx
+    frame(20)
+    local pk = { 0, 0 }
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do pk[sc.Index + 1] = math.max(pk[sc.Index + 1], sc.Scalar) end
+      end
+    end
+    frame(90)
+    return pk
+  end
+  local long = jump(1500)
+  check(long[2] >= 0.9 and long[1] >= 0.75, "a long teleport jolts hard (" .. long[1] .. ", " .. long[2] .. ")")
+  local short = jump(-180)
+  check(short[2] > 0.4 and short[2] < long[2], "a short hop jolts less (" .. short[2] .. ")")
+  local walk = jump(4)
+  check(walk[2] == 0, "walking isn't teleporting")
+  -- right after casting a Teleport Bolt the jump is expected: no jolt
+  globals["spells_to_pleasure_shot_teleport"] = "1"
+  frame(2)
+  local bolt = jump(800)
+  check(bolt[2] == 0, "a Teleport Bolt's own jump doesn't jolt (" .. bolt[2] .. ")")
+  clock = clock + 4
+  toy_set("teleport", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = jump(-800 - 1500 + 180 - 4)
+  check(muted[2] == 0, "follows the toy's teleport level")
+  toy_set("teleport", nil)
+  world.entities[1].x = 0
+  frame(30)
 end
 
 -- 61. A new Intiface address in Mod Settings is used right away

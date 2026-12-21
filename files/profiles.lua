@@ -32,6 +32,9 @@ M.FIELDS = {
   { id = "landing",    kind = "gain",  label = "Landing",        icon = "land", column = 3.5 },
   { id = "liquids",    kind = "gain",  label = "Liquids: splash and waves", icon = "liquid", column = 3.6 },
   { id = "gold",       kind = "gain",  label = "Gold pickups",   icon = "gold", column = 6.5 },
+  { id = "circles",    kind = "gain",  label = "Circle spells",  icon = "circle", column = 6.4 },
+  { id = "teleport",   kind = "gain",  label = "Being teleported", icon = "teleport", column = 3.55 },
+  { id = "lift",       kind = "level", label = "Low-end boost",  icon = "lift", step = 0.05, max = 0.5 },
 }
 -- Panel column order: fields with an icon, by `column` (default: list order).
 local BY_ID = {}

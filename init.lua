@@ -106,8 +106,8 @@ local haptics_state = {
   hp_checked = -1,
   -- What every toy uses until it's changed for that toy in the [Toys] panel.
   defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
-               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1,
-               ui = 0, idle = 0, all = 1, hits = 2 },
+               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1, teleport = 1,
+               ui = 0, idle = 0, lift = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
 }
@@ -282,6 +282,10 @@ local function inventory_open()
   return S.paused and S.inventory_pause
 end
 
+local function debug_log(fmt, ...)
+  if S.debug then print("Haptics event: " .. string.format(fmt, ...)) end
+end
+
 local function draw_panel(t)
   -- The inventory may or may not pause the game; ask the game directly.
   local in_inventory = inventory_open()
@@ -320,6 +324,8 @@ local function draw_panel(t)
       toys = toys,
       profiles = S.profiles,
       defaults = S.defaults,
+      now = t,
+      debug = S.debug and function(msg) debug_log("%s", msg) end or nil,
       status = S.client:is_ready() and ("Intiface: " .. #toys .. " toy" .. (#toys == 1 and "" or "s")) or "Intiface: not connected",
       shift = shift_down(),
       message = S.panel_msg,
@@ -339,10 +345,6 @@ end
 -- Game events -----------------------------------------------------------
 
 -- With "Log events" on, every event goes to haptics_log.txt for troubleshooting.
-local function debug_log(fmt, ...)
-  if S.debug then print("Haptics event: " .. string.format(fmt, ...)) end
-end
-
 local function player_entity()
   local players = EntityGetWithTag("player_unit")
   return players and players[1]
@@ -417,6 +419,7 @@ local function read_game_events(t)
   local shot_power = take_global("spells_to_pleasure_shot_power")
   local lightning = take_global("spells_to_pleasure_shot_lightning") > 0
   local tentacle = take_global("spells_to_pleasure_shot_tentacle") > 0
+  if take_global("spells_to_pleasure_shot_teleport") > 0 then S.last_teleport_cast = t end
   local hit = take_global("spells_to_pleasure_hit")
   local explosive = take_global("spells_to_pleasure_hit_explosion") > 0
   local kick = take_global("spells_to_pleasure_kick")
@@ -501,6 +504,19 @@ local function read_game_events(t)
     S.kick_hook_checked = t
     ensure_kick_hook(player)
   end
+  -- Teleported: Minä jumped far in one frame, and not by a Teleport Bolt
+  -- cast in the last few seconds.
+  if player then
+    local x, y = EntityGetTransform(player)
+    if x and S.pos_player == player and S.pos_x then
+      local jump = math.sqrt((x - S.pos_x) ^ 2 + (y - S.pos_y) ^ 2)
+      if jump > 120 and t - (S.last_teleport_cast or -10) > 3 then
+        S.engine:teleport(t, jump)
+        debug_log("teleported %d px", jump)
+      end
+    end
+    S.pos_player, S.pos_x, S.pos_y = player, x, y
+  end
   for _, ev in ipairs(S.body:update(player)) do
     if ev.type == "land" then
       S.engine:land(t, ev.fall, ev.speed, ev.in_liquid)
@@ -549,6 +565,12 @@ local function read_game_events(t)
     elseif ev.type == "lightning" then
       S.engine:lightning(t, 0.8 / (1 + (ev.distance / 250) ^ 2))
       debug_log("lightning by another at %d px", ev.distance)
+    elseif ev.type == "chain" then
+      if t - (S.last_chain or -1) > 0.08 then
+        S.last_chain = t
+        S.engine:chain_zap(t, 1 / (1 + (ev.distance / 200) ^ 2))
+        debug_log("chain bolt jump at %d px", ev.distance)
+      end
     elseif ev.type == "tentacle" then
       -- Minä's own Tentacle cast already lashed through the shot hook; the
       -- Eldritch Portal's tentacles come only this way. At most one lash
@@ -570,6 +592,20 @@ local function read_game_events(t)
   S.engine:set_white_hole(S.watch.white_hole)
   S.engine:set_plasma(S.watch.plasma)
   S.engine:set_saw(S.watch.saw)
+  S.engine:set_spiral(S.watch.spiral)
+  S.engine:set_circle(S.watch.circle)
+  S.engine:set_worm(S.watch.worm)
+  if S.debug then
+    local c = S.watch.circle
+    local desc = c and c.level >= 0.1 and (c.style .. (c.inside and " (inside)" or "")) or nil
+    if desc ~= S.circle_desc then debug_log(desc and ("circle near: " .. desc) or "circle gone") end
+    S.circle_desc = desc
+    local worm_near = S.watch.worm >= 0.1
+    if worm_near ~= (S.worm_near or false) then
+      debug_log(worm_near and "worm near (%.2f)" or "worm gone", S.watch.worm)
+    end
+    S.worm_near = worm_near
+  end
   if S.debug then
     local near = S.watch.saw >= 0.1
     if near ~= (S.saw_near or false) then
@@ -689,6 +725,13 @@ local function tick()
     steady = smoother.step(sm.steady, silent and 0 or steady, dt, S.rise, S.fall)
     hits = smoother.step(sm.hits, silent and 0 or hits, dt, S.rise, S.fall)
 
+    -- Low-end boost: anything that plays starts from this level instead of
+    -- from zero (for toys and gamepads whose motors barely move when run
+    -- softly). Silence stays silent.
+    local lift = p.lift or 0
+    if lift > 0 then
+      steady, hits = S.haptics.lift(steady, lift), S.haptics.lift(hits, lift)
+    end
     local cap = silent and 0 or S.max_intensity * (p.all or 1)
     steady, hits = steady * cap, hits * cap
     if p.hits == 1 then steady, hits = hits, steady end
