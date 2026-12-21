@@ -87,19 +87,15 @@ local mouse = { prev_down = { false, false }, pressed = { false, false }, hover_
 local function mouse_down(btn)
   return InputIsMouseButtonDown and InputIsMouseButtonDown(btn) and true or false
 end
--- The mouse in GUI coordinates. InputGetMousePosOnScreen gives it in the
--- game's virtual resolution (1280x720), the GUI is usually half that.
+-- The mouse in GUI coordinates. InputGetMousePosOnScreen gives it on a
+-- 1280x720 screen whatever the window size; the GUI is usually half that.
+-- (Not the VIRTUAL_RESOLUTION magic numbers: those are the world camera's.)
 local function mouse_pos(gui)
   if not InputGetMousePosOnScreen then return nil end
   local ok, mx, my = pcall(InputGetMousePosOnScreen)
   if not ok or not mx then return nil end
-  local vx, vy = 1280, 720
-  if MagicNumbersGetValue then
-    vx = tonumber(MagicNumbersGetValue("VIRTUAL_RESOLUTION_X")) or vx
-    vy = tonumber(MagicNumbersGetValue("VIRTUAL_RESOLUTION_Y")) or vy
-  end
   local sw, sh = GuiGetScreenDimensions(gui)
-  return mx * sw / vx, my * sh / vy
+  return mx * sw / 1280, my * sh / 720
 end
 -- Is the mouse over the widget just drawn? The game's own answer doesn't
 -- come for every widget, so the widget's box (x, y, w, h) is checked too.
