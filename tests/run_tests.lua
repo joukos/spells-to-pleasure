@@ -2317,6 +2317,15 @@ do
   for i = 1, PT.N do same = same and back.values[i] == pt.values[i] end
   check(same, "a pattern survives being written out")
   check(PT.decode("hello") == nil, "bad pattern text is rejected")
+  -- the second layer (the hits motor) starts empty
+  check(PT.at(pt, 0.3, 2) == 0, "no second layer plays nothing")
+  PT.set(pt, 5, 0.7, 2)
+  check(pt.values2 and pt.values2[5] == 0.7 and pt.values2[6] == 0, "drawing on the second layer starts it empty")
+  local two = PT.decode(PT.encode(pt))
+  check(two and two.values2 and two.values2[5] == 0.7 and two.values[16] == pt.values[16], "both layers survive being written out")
+  PT.set(pt, 5, 0, 2)
+  PT.tidy(pt)
+  check(pt.values2 == nil, "an empty second layer is dropped")
 end
 do
   local PT = loaded["mods/spells_to_pleasure/files/pattern.lua"]
@@ -2375,6 +2384,33 @@ do
     end
   end
   check(flat > 0 and hi > flat * 0.8 and hi <= flat + 1e-6 and lo < flat * 0.2, "idle rises and falls with the pattern, up to the idle level (" .. lo .. ".." .. hi .. " of " .. flat .. ")")
+  -- range of each motor over a second
+  local function ranges()
+    local r = { [0] = { 1, 0 }, [1] = { 1, 0 } }
+    local mark = #server.sent
+    frame(70)
+    for _, cmd in ipairs(scalar_cmds_since(mark)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          r[sc.Index][1] = math.min(r[sc.Index][1], sc.Scalar)
+          r[sc.Index][2] = math.max(r[sc.Index][2], sc.Scalar)
+        end
+      end
+    end
+    return r
+  end
+  -- the low-end boost raises the top but keeps the whole shape
+  st.profiles:set(key, "lift", 0.3)
+  local r = ranges()
+  check(r[0][2] > hi + 0.05, "the boost raises the pattern's top (" .. hi .. " -> " .. r[0][2] .. ")")
+  check(r[0][1] < flat * 0.2, "but the pattern still goes down to near zero (" .. r[0][1] .. ")")
+  st.profiles:set(key, "lift", nil)
+  -- a second layer plays on the hits motor
+  PT.stroke(slow, 1, 1, 16, 0, 2)
+  PT.stroke(slow, 17, 0, 32, 1, 2)
+  r = ranges()
+  check(r[1][2] > flat * 0.8 and r[1][1] < flat * 0.2, "the second layer plays on the hits motor (" .. r[1][1] .. ".." .. r[1][2] .. ")")
+  check(r[0][2] > flat * 0.8 and r[0][1] < flat * 0.2, "while the first stays on the steady motor")
   st.profiles:set_pattern(key, nil)
   st.profiles:set(key, "idle", nil)
   frame(10)
@@ -2397,7 +2433,7 @@ do
   for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells_now = cells_now + 1 end end
   check(cells_now == 32, "the panel's cells are unchanged under the editor")
   local xb = find_widget("Close the editor", 1, "button")
-  local ex, ey = xb.x - 286, xb.y - 2
+  local ex, ey = xb.x - 326, xb.y - 2
   local cx, cy = ex + 6, ey + 16
   local function at(gx, gy) mouse_at = { gx * 2, gy * 2 } end
   at(cx + 2, cy + 59)                    -- bottom left
@@ -2430,6 +2466,27 @@ do
     if cmd.DeviceIndex == 4 then for _, sc in ipairs(cmd.Scalars) do top = math.max(top, sc.Scalar) end end
   end
   check(top > 0.2, "the editor plays the pattern on the toy (" .. top .. ")")
+  -- the right button draws the hits motor's layer
+  at(cx + 2, cy + 5)
+  pause_frame(1)
+  mouse.right = true
+  pause_frame(1)
+  for k = 1, 4 do at(cx + 2 + k * 16, cy + 5) pause_frame(1) end
+  mouse.right = false
+  pause_frame(1)
+  local both = st.profiles:pattern(key)
+  check(both.values2 and both.values2[1] > 0.85 and both.values2[9] > 0.85 and both.values2[20] == 0, "the right button draws the hits motor (" .. tostring(both.values2 and both.values2[9]) .. ")")
+  check(both.values[1] < 0.1, "and leaves the steady motor's drawing alone")
+  check(has_text("Right button: hits motor"), "a two-motor toy is told about the right button")
+  -- drawing it back down to nothing removes the layer
+  at(cx + 2, cy + 59)
+  pause_frame(1)
+  mouse.right = true
+  pause_frame(1)
+  at(cx + 80, cy + 59) pause_frame(1)
+  mouse.right = false
+  pause_frame(1)
+  check(st.profiles:pattern(key).values2 == nil, "an all-zero hits layer is dropped")
   click("Bumpy", 1, "left", "button")
   check(st.profiles:pattern(key).mode == "bumpy", "joins can be changed")
   click("Steady", 1, "left", "button")

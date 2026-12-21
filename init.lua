@@ -705,7 +705,7 @@ local function tick()
   local idle_allowed = in_world_update and not S.paused
   -- The idle pattern editor plays its pattern on the toy being edited.
   if not S.panel_open then S.panel.editing = nil end
-  local preview = (not S.muted) and S.panel.preview_level(S.profiles, S.defaults, t) or nil
+  local preview = (not S.muted) and S.panel.preview_level(S.profiles, S.defaults) or nil
   -- Every toy mixes the same events with its own settings.
   for _, dev in ipairs(S.client:toys()) do
     local p = S.profiles:resolve(dev.key, S.defaults)
@@ -713,11 +713,15 @@ local function tick()
     local silent = silent and not editing
     local levels = S.engine:mix(t, p, paused_filter, dev.key)
     local steady, hits = levels.ambient, levels.impulse
-    local idle = p.idle or 0
+    -- The idle hum: `idle_top` on the steady motor, or the drawn pattern
+    -- (one layer per motor) scaled to it.
+    local idle_top = idle_allowed and (p.idle or 0) or 0
+    if editing then idle_top = preview end
+    local idle1, idle2 = 1, 0
     local pat = S.profiles:pattern(dev.key)
-    if pat and idle > 0 then idle = idle * S.pattern.level(pat, t) end
-    if idle_allowed and idle > steady then steady = idle end
-    if editing and preview > steady then steady = preview end
+    if pat and idle_top > 0 then
+      idle1, idle2 = S.pattern.level(pat, t, 1), S.pattern.level(pat, t, 2)
+    end
     if S.combine then
       local both = math.max(steady, hits)
       steady, hits = both, both
@@ -742,6 +746,16 @@ local function tick()
     local lift = p.lift or 0
     if lift > 0 then
       steady, hits = S.haptics.lift(steady, lift), S.haptics.lift(hits, lift)
+    end
+    -- The idle hum joins in after the boost: the boost raises its top, but a
+    -- drawn pattern keeps its whole shape from zero up to there.
+    if idle_top > 0 then
+      local top = lift > 0 and S.haptics.lift(idle_top, lift) or idle_top
+      steady, hits = math.max(steady, top * idle1), math.max(hits, top * idle2)
+      if S.combine then
+        local both = math.max(steady, hits)
+        steady, hits = both, both
+      end
     end
     local cap = silent and 0 or S.max_intensity * (p.all or 1)
     steady, hits = steady * cap, hits * cap

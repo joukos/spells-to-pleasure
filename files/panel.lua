@@ -419,9 +419,9 @@ end
 
 -- Idle pattern editor ------------------------------------------------------
 
-local ED_W, CANVAS_W, CANVAS_H = 300, 256, 60
+local ED_W, CANVAS_W, CANVAS_H = 340, 256, 60
 local CURVE_POINTS = 128
-M.stroke = nil  -- { i=, v= } while the left button draws
+M.stroke = nil  -- { i=, v=, btn= } while a mouse button draws
 
 local function canvas_point(gui, cx, cy)
   local mx, my = mouse_pos(gui)
@@ -432,6 +432,9 @@ local function canvas_point(gui, cx, cy)
   local v = 1 - (my - cy) / CANVAS_H
   return i, math.max(0, math.min(1, v)), mx, my
 end
+
+local PINK = { 0.94, 0.55, 0.78 }
+local BLUE = { 0.45, 0.75, 1 }
 
 -- Draws the editor with its right edge at `right` and its bottom just above
 -- `bottom`. Returns true when the pattern changed (and needs saving).
@@ -449,8 +452,10 @@ function M.draw_editor(gui, ctx, key, right, bottom)
     end
     changed = true
   end
+  local motors = 2
+  for _, toy in ipairs(ctx.toys or {}) do if toy.key == key then motors = toy.motors end end
 
-  local H = CANVAS_H + 52
+  local H = CANVAS_H + 62
   local x0 = right - ED_W
   local y0 = math.max(4, bottom - H - 4)
   if GuiImageNinePiece then
@@ -465,7 +470,8 @@ function M.draw_editor(gui, ctx, key, right, bottom)
   if button(gui, x0 + ED_W - 14, y0 + 2, "[x]") then M.editing = nil end
   tooltip(gui, "Close the editor", "The pattern is kept.")
 
-  -- canvas
+  -- canvas: the steady motor's steps as bars, the hits motor's as marks,
+  -- and what each plays as a line
   local cx, cy = x0 + 6, y0 + 16
   rect(gui, cx, cy, CANVAS_W, CANVAS_H, 0.1, 0.09, 0.11, 1, -103)
   rect(gui, cx, cy + CANVAS_H / 2, CANVAS_W, 1, 0.2, 0.19, 0.21, 1, -104)
@@ -475,34 +481,45 @@ function M.draw_editor(gui, ctx, key, right, bottom)
     local h = math.floor(CANVAS_H * p.values[i] + 0.5)
     rect(gui, cx + (i - 1) * colw + 1, cy + CANVAS_H - h, colw - 2, h, 0.35, 0.16, 0.3, 0.8, -104)
   end
-  -- what plays, with the joins
-  for k = 0, CURVE_POINTS - 1 do
-    local v = pat_mod.at(p, (k + 0.5) / CURVE_POINTS)
-    local px = cx + k * CANVAS_W / CURVE_POINTS
-    local py = cy + math.min(CANVAS_H - 2, math.floor((1 - v) * CANVAS_H + 0.5))
-    rect(gui, px, py, CANVAS_W / CURVE_POINTS, 2, 0.94, 0.55, 0.78, 1, -106)
+  for i = 1, N do
+    local v2 = p.values2 and p.values2[i] or 0
+    local my = cy + math.min(CANVAS_H - 1, math.floor((1 - v2) * CANVAS_H + 0.5))
+    rect(gui, cx + (i - 1) * colw + 1, my, p.values2 and (colw - 2) or 0, 1, 0.25, 0.4, 0.6, 1, -105)
+  end
+  for layer = 1, 2 do
+    local col = layer == 1 and PINK or BLUE
+    local show = layer == 1 or p.values2 ~= nil
+    for k = 0, CURVE_POINTS - 1 do
+      local v = pat_mod.at(p, (k + 0.5) / CURVE_POINTS, layer)
+      local px = cx + k * CANVAS_W / CURVE_POINTS
+      local py = cy + math.min(CANVAS_H - 2, math.floor((1 - v) * CANVAS_H + 0.5))
+      rect(gui, px, py, show and (CANVAS_W / CURVE_POINTS) or 0, 2, col[1], col[2], col[3], 1, layer == 1 and -106 or -107)
+    end
   end
   local phase = (now / p.length) % 1
-  rect(gui, cx + math.floor(phase * CANVAS_W), cy, 1, CANVAS_H, 0.94, 0.78, 0.43, 0.7, -107)
+  rect(gui, cx + math.floor(phase * CANVAS_W), cy, 1, CANVAS_H, 0.94, 0.78, 0.43, 0.7, -108)
 
-  -- drawing: hold the left button and move across the canvas
+  -- drawing: hold the left (steady motor) or right (hits motor) button and
+  -- move across the canvas
   local i, v, mx, my = canvas_point(gui, cx, cy)
   local inside = mx and mx >= cx and mx < cx + CANVAS_W and my >= cy and my < cy + CANVAS_H
-  if M.stroke and not mouse_down(1) then
+  if M.stroke and not mouse_down(M.stroke.btn) then
+    if M.stroke.btn == 2 then pat_mod.tidy(p) keep() end
     M.stroke = nil
-  elseif not M.stroke and mouse.pressed[1] and inside then
-    M.stroke = { i = i, v = v }
-    pat_mod.set(p, i, v)
+  elseif not M.stroke and inside and (mouse.pressed[1] or mouse.pressed[2]) then
+    local btn = mouse.pressed[1] and 1 or 2
+    M.stroke = { i = i, v = v, btn = btn }
+    pat_mod.set(p, i, v, btn)
     keep()
   elseif M.stroke and i then
     if i ~= M.stroke.i or math.abs(v - M.stroke.v) > 0.01 then
-      pat_mod.stroke(p, M.stroke.i, M.stroke.v, i, v)
+      pat_mod.stroke(p, M.stroke.i, M.stroke.v, i, v, M.stroke.btn)
       M.stroke.i, M.stroke.v = i, v
       keep()
     end
   end
 
-  -- side: hints
+  -- side: scale
   local sx = cx + CANVAS_W + 6
   text(gui, sx, cy, "100%", 0.5, 0.48, 0.45)
   text(gui, sx, cy + CANVAS_H / 2 - 5, "50%", 0.5, 0.48, 0.45)
@@ -531,29 +548,36 @@ function M.draw_editor(gui, ctx, key, right, bottom)
     if picked and p.mode ~= m then p.mode = m keep() end
     jx = jx + #name * 5 + 16
   end
-
-  local idle = P:get(key, "idle", ctx.defaults) or 0
-  local hy = ry + 12
-  if idle > 0 then
-    text(gui, cx, hy, "Hold the left button and draw. Top = idle level (" .. percent(idle) .. "%).", 0.5, 0.48, 0.45)
-  else
-    text(gui, cx, hy, "Idle is off for this toy: this only plays here.", 0.94, 0.62, 0.35)
-  end
-  if button(gui, x0 + ED_W - 50, ry, "[Steady]", stored and 1 or 0.45, stored and 1 or 0.45, stored and 1 or 0.45) and stored then
+  local dim = stored and 1 or 0.45
+  if button(gui, x0 + ED_W - 50, ry, "[Steady]", dim, dim, dim) and stored then
     P:set_pattern(key, nil)
     changed = true
   end
-  tooltip(gui, "Steady", "Remove the pattern: a steady hum at the idle level again.")
+  tooltip(gui, "Steady", "Remove the pattern: a steady hum at the idle level\non the steady motor again.")
+
+  local hy = ry + 12
+  if motors >= 2 then
+    text(gui, cx, hy, "Left button: steady motor (pink).", PINK[1], PINK[2], PINK[3])
+    text(gui, cx + 150, hy, "Right button: hits motor (blue).", BLUE[1], BLUE[2], BLUE[3])
+  else
+    text(gui, cx, hy, "Hold the left button and draw.", 0.5, 0.48, 0.45)
+  end
+  local idle = P:get(key, "idle", ctx.defaults) or 0
+  if idle > 0 then
+    text(gui, cx, hy + 10, "The top is the toy's idle level, " .. percent(idle) .. "%.", 0.5, 0.48, 0.45)
+  else
+    text(gui, cx, hy + 10, "Idle is off for this toy: this only plays here.", 0.94, 0.62, 0.35)
+  end
   return changed
 end
 
--- While the editor is open, the level to play on the toy being edited.
-function M.preview_level(ctx_profiles, defaults, now)
+-- While the editor is open: the idle level to play the pattern at on the
+-- toy being edited (nil when the editor is closed).
+function M.preview_level(ctx_profiles, defaults)
   if not M.editing then return nil end
-  local p = ctx_profiles:pattern(M.editing) or M.pattern.new()
   local idle = ctx_profiles:get(M.editing, "idle", defaults) or 0
   if idle <= 0 then idle = 0.4 end
-  return idle * M.pattern.level(p, now)
+  return idle
 end
 
 return M

@@ -126,7 +126,10 @@ puts the picked toy back to the defaults.
 **Idle pattern:** instead of a steady hum, the idle hum can follow a shape you
 draw. Pick a toy and click **[Idle pattern]**. Hold the left mouse button and
 draw across the box: left to right is time, height is strength, and the top
-is the toy's idle level. The toy plays the drawing while the editor is open,
+is the toy's idle level. On a toy with two motors, the right mouse button
+draws a second line for the hits motor (blue), which is otherwise quiet
+while idle. The low-end boost raises the top but keeps the drawing's whole
+shape, so low parts can still go quiet. The toy plays the drawing while the editor is open,
 so you can feel it as you go (if its idle hum is off, it plays here only).
 **Loop** sets how long one pass takes, from half a second to 8 seconds, and
 the joins between steps can be **Raw** (steps as drawn), **Bumpy** (straight

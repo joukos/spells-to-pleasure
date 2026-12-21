@@ -261,7 +261,7 @@ end
 -- The idle pattern part of a code ("-P..." after the values), or nil.
 local function decode_pattern(s)
   local ptext = s:match("NH1%-%w+%-P(%w+)")
-  if not ptext or #ptext ~= pattern.N + 3 then return nil end
+  if not ptext or not pattern.TEXT_LENGTHS[#ptext - 1] then return nil end
   local body, check = ptext:sub(1, -2), ptext:sub(-1)
   local psum = 0
   for i = 1, #body do
