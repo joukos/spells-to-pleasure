@@ -2500,6 +2500,33 @@ do
   frame(30)
 end
 
+-- 68. Muting one toy from the panel
+do
+  world.inventory_open = true; OnPausedChanged(true, true)
+  pause_frame(2)
+  if not has_text("Spells to Pleasure: toys") then gui_clicks[7303] = true pause_frame(2) end
+  click("Mute this toy", 2, "left", "button")     -- the partner's row
+  pause_frame(1)
+  check(find_widget("Muted", 1, "button") and find_widget("Mute this toy", 1, "button"), "only the partner shows muted")
+  world.inventory_open = false; OnPausedChanged(false, false)
+  frame(30)
+  local pk = device_peaks(30, function() shot(500) end)
+  check(pk[4][1] >= 0.4 and pk[5][0] == 0, "a muted toy stays quiet while the others play (" .. pk[4][1] .. ", " .. pk[5][0] .. ")")
+  frame(60)
+  world.inventory_open = true; OnPausedChanged(true, true)
+  pause_frame(2)
+  if not has_text("Spells to Pleasure: toys") then gui_clicks[7303] = true pause_frame(2) end
+  click("Muted", 1, "left", "button")
+  pause_frame(1)
+  check(find_widget("Mute this toy", 2, "button") ~= nil, "clicking again unmutes")
+  world.inventory_open = false; OnPausedChanged(false, false)
+  frame(30)
+  pk = device_peaks(30, function() shot(500) end)
+  check(pk[5][0] >= 0.2, "and it plays again (" .. pk[5][0] .. ")")
+  check(not (settings["spells_to_pleasure.toys"] or ""):find("mute"), "muting isn't saved with the settings")
+  frame(60)
+end
+
 -- 61. A new Intiface address in Mod Settings is used right away
 do
   local opens = server.open_calls

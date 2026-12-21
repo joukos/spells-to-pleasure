@@ -110,6 +110,7 @@ local haptics_state = {
                ui = 0, idle = 0, lift = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
+  muted_toys = {},   -- toys muted from the panel, for this session only
 }
 local S = haptics_state
 local smoother = nil
@@ -338,6 +339,11 @@ local function draw_panel(t)
       on_copy = copy_code,
       on_paste = paste_code,
       on_changed = save_profiles,
+      muted = S.muted_toys,
+      on_mute = function(key)
+        S.muted_toys[key] = (not S.muted_toys[key]) or nil
+        debug_log("toy %s %s", key, S.muted_toys[key] and "muted" or "unmuted")
+      end,
     })
     if close then S.panel_open = false end
   end
@@ -710,7 +716,7 @@ local function tick()
   for _, dev in ipairs(S.client:toys()) do
     local p = S.profiles:resolve(dev.key, S.defaults)
     local editing = preview and dev.key == S.panel.editing
-    local silent = silent and not editing
+    local silent = (silent and not editing) or S.muted_toys[dev.key] == true
     local levels = S.engine:mix(t, p, paused_filter, dev.key)
     local steady, hits = levels.ambient, levels.impulse
     -- The idle hum: `idle_top` on the steady motor, or the drawn pattern

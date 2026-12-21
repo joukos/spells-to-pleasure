@@ -111,6 +111,8 @@ event (hover an icon to see its name):
   It helps gamepads and other motors that barely move when run softly.
   Silence stays silent. If everything feels weak, first check **Maximum
   intensity** in Mod Settings (60% by default).
+- **[Mute]**: silences only that toy until you click it again or restart
+  the game. **Home** mutes every toy.
 - **[Test]**: buzzes only that toy, so you can tell the rows apart.
 - The small bars left of each name show what its motors are doing right now.
 

@@ -12,7 +12,8 @@
 --   shift     Shift is held
 --   message   short text for the footer (optional)
 --   now       time in seconds
---   on_test(key), on_copy(key), on_paste(key), on_changed()
+--   muted     set of toy keys muted for this session ({ [key] = true })
+--   on_test(key), on_copy(key), on_paste(key), on_changed(), on_mute(key)
 --
 -- The idle pattern editor opens above the panel for the picked toy
 -- ([Idle pattern] in the footer). M.editing is the toy being edited, so the
@@ -241,7 +242,7 @@ end
 
 local COL0, PITCH = 124, 21
 local ROW_H = 22
-M.WIDTH = 588
+M.WIDTH = 628
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end
@@ -345,6 +346,14 @@ function M.draw(gui, ctx)
     else
       text(gui, xa + 40, y + 1, "-", 0.5, 0.48, 0.45)
     end
+    local is_muted = ctx.muted and ctx.muted[key]
+    local mute_click
+    if is_muted then mute_click = button(gui, x0 + W - 74, y + 1, "[Muted]", 0.94, 0.62, 0.35)
+    else mute_click = button(gui, x0 + W - 74, y + 1, "[Mute]", 0.6, 0.58, 0.55) end
+    if mute_click and ctx.on_mute then ctx.on_mute(key) end
+    tooltip(gui, is_muted and "Muted" or "Mute this toy",
+      (is_muted and "Click to let it play again." or "Silences only this toy, until you click again.")
+      .. "\nLasts until the game is restarted. Home mutes every toy.")
     if button(gui, x0 + W - 34, y + 1, "[Test]", 1, 1, 1) and ctx.on_test then ctx.on_test(key) end
     tooltip(gui, "Test this toy only", "One long buzz on the steady motor, then two short on the hits motor.")
     y = y + ROW_H
