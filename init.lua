@@ -282,6 +282,10 @@ local function inventory_open()
   return S.paused and S.inventory_pause
 end
 
+local function debug_log(fmt, ...)
+  if S.debug then print("Haptics event: " .. string.format(fmt, ...)) end
+end
+
 local function draw_panel(t)
   -- The inventory may or may not pause the game; ask the game directly.
   local in_inventory = inventory_open()
@@ -321,6 +325,7 @@ local function draw_panel(t)
       profiles = S.profiles,
       defaults = S.defaults,
       now = t,
+      debug = S.debug and function(msg) debug_log("%s", msg) end or nil,
       status = S.client:is_ready() and ("Intiface: " .. #toys .. " toy" .. (#toys == 1 and "" or "s")) or "Intiface: not connected",
       shift = shift_down(),
       message = S.panel_msg,
@@ -340,10 +345,6 @@ end
 -- Game events -----------------------------------------------------------
 
 -- With "Log events" on, every event goes to haptics_log.txt for troubleshooting.
-local function debug_log(fmt, ...)
-  if S.debug then print("Haptics event: " .. string.format(fmt, ...)) end
-end
-
 local function player_entity()
   local players = EntityGetWithTag("player_unit")
   return players and players[1]

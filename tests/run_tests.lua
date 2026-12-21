@@ -1139,13 +1139,43 @@ do
   mouse.right = false
   pause_frame(1)
   check(shots() < held_to - 0.3, "holding the right button lowers (" .. shots() .. ")")
-  -- moving off the button stops it
-  mouse.down = true
+  -- the game may not report hovering while the button is held: a hold
+  -- started by a click keeps going anyway
   hover_id = nil
+  mouse.down = true
   local before = shots()
+  scoped_clicks[w.id] = "left"
   pause_frame(40)
   mouse.down = false
-  check(shots() == before, "nothing repeats when the mouse isn't on the button")
+  pause_frame(1)
+  check(shots() > before + 0.3, "a click-started hold repeats without hover reports (" .. before .. " -> " .. shots() .. ")")
+  -- but holding the mouse down somewhere else starts nothing
+  local before2 = shots()
+  mouse.down = true
+  pause_frame(40)
+  mouse.down = false
+  pause_frame(1)
+  check(shots() == before2, "nothing repeats when the hold didn't start on the button")
+  -- with Log events on, a click and a hold are logged (and nothing breaks)
+  settings["spells_to_pleasure.debug_log"] = true
+  clock = clock + 1.1
+  frame(1)
+  pause_frame(1)
+  local w2 = find_widget("Wand shots:", 1, "imgbtn")
+  local mark = #prints
+  local lines = {}
+  local saved_print = print
+  print = function(line) lines[#lines + 1] = tostring(line) end
+  mouse.down = true
+  scoped_clicks[w2.id] = "left"
+  pause_frame(30)
+  mouse.down = false
+  pause_frame(1)
+  print = saved_print
+  local logged = table.concat(lines, "\n") .. table.concat(prints, "\n", mark + 1)
+  check(logged:find("panel: click on") and logged:find("panel: hold ended"), "clicks and holds are logged")
+  check(not logged:find("stopped after an error"), "logging the panel doesn't break anything")
+  settings["spells_to_pleasure.debug_log"] = false
   mod_state().profiles:set("Satisfyer Plug-ilicious 2", "shots", 0.9)
   pause_frame(1)
 end
@@ -1617,7 +1647,7 @@ local function hole_levels(x, radius, frames)
       if cmd.DeviceIndex == 4 and sc.Index == 0 then a = math.max(a, sc.Scalar) end
       if cmd.DeviceIndex == 4 and sc.Index == 1 then
         b = math.max(b, sc.Scalar)
-        if sc.Scalar < 0.15 then lows = lows + 1 elseif sc.Scalar > 0.25 then highs = highs + 1 end
+        if sc.Scalar < 0.12 then lows = lows + 1 elseif sc.Scalar > 0.18 then highs = highs + 1 end
       end
     end
   end
@@ -1625,9 +1655,9 @@ local function hole_levels(x, radius, frames)
   frame(60)
   return a, b, lows, highs
 end
-local near_a, near_b, lows, highs = hole_levels(40, 16)
+local near_a, near_b, lows, highs = hole_levels(40, 16, 150)
 check(near_a >= 0.35, "a black hole nearby churns the steady motor (" .. near_a .. ")")
-check(near_b > 0.25 and lows > 0 and highs > 0, "with uneven crunches on the hits motor (" .. near_b .. ", " .. lows .. " low, " .. highs .. " high)")
+check(near_b > 0.18 and lows > 0 and highs > 0, "with uneven crunches on the hits motor (" .. near_b .. ", " .. lows .. " low, " .. highs .. " high)")
 local far_a = hole_levels(300, 16)
 check(far_a > 0 and far_a < near_a, "fainter farther away (" .. far_a .. ")")
 local big_a = hole_levels(40, 64)

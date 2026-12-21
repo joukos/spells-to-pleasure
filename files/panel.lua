@@ -73,9 +73,12 @@ end
 local function percent(v) return tostring(math.floor(v * 100 + 0.5)) end
 
 -- Holding a mouse button on a value repeats the step: once at once, then
--- again after HOLD_DELAY, then every HOLD_RATE seconds until it's let go or
--- the mouse leaves the button. Works whether the game reports the click on
--- press or on release (a release after repeating doesn't step once more).
+-- again after HOLD_DELAY, then every HOLD_RATE seconds until it's let go.
+-- A hold starts with the button's own click (or, if the game reports clicks
+-- only on release, with the mouse held down over it) and then only needs the
+-- mouse button to stay down: the game doesn't always say the mouse is still
+-- over a widget while a button is held. A release after repeating doesn't
+-- step once more.
 M.HOLD_DELAY = 0.35
 M.HOLD_RATE = 0.06
 M.hold = nil
@@ -90,33 +93,42 @@ end
 -- Returns "left", "right" or nil: a step to take this frame for widget `wid`.
 local function repeating(gui, ctx, wid, clicked, right)
   local now = ctx.now or 0
-  local over = hovered(gui)
   local h = M.hold
-  local was_repeated = h and h.id == wid and h.repeated
-  if h and h.id == wid and not (over and mouse_down(h.btn)) then M.hold, h = nil, nil end
+  local mine = h and h.id == wid
+  local was_repeated = mine and h.repeated
+  if mine and not mouse_down(h.btn) then
+    if ctx.debug then ctx.debug("panel: hold ended on " .. wid .. (h.repeated and " after repeating" or " before repeating")) end
+    M.hold, h, mine = nil, nil, false
+  end
   if clicked or right then
     if was_repeated then return nil end
     local btn = clicked and 1 or 2
-    if not ctx.shift then M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY } end
+    if not ctx.shift then
+      M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
+      if ctx.debug then
+        ctx.debug("panel: click on " .. wid .. ", mouse button " .. btn .. (mouse_down(btn) and " down" or " not down"))
+      end
+    end
     return btn == 1 and "left" or "right"
   end
-  if ctx.shift or not over then return nil end
+  if ctx.shift then return nil end
   if not h then
-    for btn = 1, 2 do
-      if mouse_down(btn) then
-        M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
-        break
+    if hovered(gui) then
+      for btn = 1, 2 do
+        if mouse_down(btn) then
+          M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
+          break
+        end
       end
     end
     return nil
   end
-  if h.id == wid and now >= h.next then
+  if mine and now >= h.next then
     h.next = now + M.HOLD_RATE
     h.repeated = true
     return h.btn == 1 and "left" or "right"
   end
 end
-
 
 local function describe(f, v, own)
   local value = (not v or v <= 0) and "off" or (percent(v) .. "%")
