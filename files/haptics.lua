@@ -22,6 +22,13 @@ local spiral_hum -- defined below
 local circle_feel -- defined below
 local air_alarm -- defined below
 
+-- Low-end boost: a level above zero is lifted to start from `lift`
+-- (0..1); 0 stays 0 and 1 stays 1. Levels under 1% count as silence.
+function M.lift(level, lift)
+  if level < 0.01 or lift <= 0 then return level end
+  return lift + (1 - lift) * level
+end
+
 -- How much of each continuous feel plays, strongest first (see Engine:mix).
 M.LAYERS = { 1, 1, 0.35 }
 

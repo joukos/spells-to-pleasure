@@ -98,14 +98,18 @@ event (hover an icon to see its name):
 - **Cells**: left click +10%, right click -10%; hold the button to keep going. Shift+left click turns the
   effect off for that toy, and back on. Shift+right click puts it back to the
   default. White numbers are set for that toy, grey ones are the defaults
-  (100% for events; inventory clicks and the idle hum start off), and "-"
+  (100% for events; inventory clicks, the idle hum and the boost start off), and "-"
   means off.
 - **All**: the toy's overall strength, on top of Maximum intensity.
 - **Hits on**: which motor plays the short hits, on toys with two motors.
   If the Home test shows the long buzz on the motor you'd rather have for
   hits, switch it here.
-- The clicks column is **inventory clicks**, and the last one is the **idle
-  hum**, a gentle constant buzz while playing.
+- The clicks column is **inventory clicks**, then the **idle hum**, a
+  gentle constant buzz while playing, and the last one is the **low-end
+  boost**: anything that plays starts from that level instead of from zero.
+  It helps gamepads and other motors that barely move when run softly.
+  Silence stays silent. If everything feels weak, first check **Maximum
+  intensity** in Mod Settings (60% by default).
 - **[Test]**: buzzes only that toy, so you can tell the rows apart.
 - The small bars left of each name show what its motors are doing right now.
 

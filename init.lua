@@ -107,7 +107,7 @@ local haptics_state = {
   -- What every toy uses until it's changed for that toy in the [Toys] panel.
   defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
                damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1,
-               ui = 0, idle = 0, all = 1, hits = 2 },
+               ui = 0, idle = 0, lift = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
 }
@@ -704,6 +704,13 @@ local function tick()
     steady = smoother.step(sm.steady, silent and 0 or steady, dt, S.rise, S.fall)
     hits = smoother.step(sm.hits, silent and 0 or hits, dt, S.rise, S.fall)
 
+    -- Low-end boost: anything that plays starts from this level instead of
+    -- from zero (for toys and gamepads whose motors barely move when run
+    -- softly). Silence stays silent.
+    local lift = p.lift or 0
+    if lift > 0 then
+      steady, hits = S.haptics.lift(steady, lift), S.haptics.lift(hits, lift)
+    end
     local cap = silent and 0 or S.max_intensity * (p.all or 1)
     steady, hits = steady * cap, hits * cap
     if p.hits == 1 then steady, hits = hits, steady end

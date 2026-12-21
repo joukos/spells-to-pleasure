@@ -124,6 +124,8 @@ local function describe(f, v, own)
   local how
   if f.kind == "gain" then
     how = "100% = normal strength, 200% = double."
+  elseif f.id == "lift" then
+    how = "Anything that plays starts from this level instead of from zero.\nFor weak motors (gamepads) that barely move when run softly.\nSilence stays silent."
   else
     how = "Strength of this effect on its own."
   end
@@ -171,7 +173,7 @@ end
 
 local COL0, PITCH = 124, 21
 local ROW_H = 22
-M.WIDTH = 546
+M.WIDTH = 567
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end

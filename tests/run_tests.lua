@@ -1093,7 +1093,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 28, "fourteen event cells per toy (" .. cells .. ")")
+check(cells == 30, "fifteen event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -2096,6 +2096,37 @@ do
   solo:set_plasma(0.3)
   local p = solo:mix(1.234, {})
   check(p.ambient > 0, "the same weaker feel plays in full on its own (" .. p.ambient .. ")")
+end
+
+-- 65. Low-end boost: soft feels start higher, silence stays silent
+do
+  local H = loaded["mods/spells_to_pleasure/files/haptics.lua"]
+  check(H.lift(0, 0.3) == 0, "boost leaves silence alone")
+  check(math.abs(H.lift(0.1, 0.3) - 0.37) < 1e-9, "a soft level starts from the boost")
+  check(H.lift(1, 0.3) == 1, "full stays full")
+  toy_set("lift", 0.3)
+  clock = clock + 1.1
+  frame(2)
+  local quiet = device_peaks(30)
+  check(quiet[4][0] == 0 and quiet[4][1] == 0, "nothing plays while nothing happens, even boosted")
+  toy_set("lift", nil)
+  clock = clock + 1.1
+  frame(2)
+  world.projectiles[850] = { damage = 0, radius = 0 }
+  world.filenames[850] = "data/entities/projectiles/deck/spiral_shot.xml"
+  local plain = device_peaks(30, function() place(850, 150, 0, { projectile = true }) end)
+  world.entities[850].alive = false
+  frame(30)
+  toy_set("lift", 0.3)
+  clock = clock + 1.1
+  frame(2)
+  world.projectiles[851] = { damage = 0, radius = 0 }
+  world.filenames[851] = "data/entities/projectiles/deck/spiral_shot.xml"
+  local boosted = device_peaks(30, function() place(851, 150, 0, { projectile = true }) end)
+  world.entities[851].alive = false
+  frame(30)
+  check(boosted[4][0] > plain[4][0] + 0.1, "a faint hum plays clearly stronger with the boost (" .. plain[4][0] .. " -> " .. boosted[4][0] .. ")")
+  toy_set("lift", nil)
 end
 
 -- 61. A new Intiface address in Mod Settings is used right away
