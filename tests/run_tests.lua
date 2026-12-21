@@ -2279,6 +2279,170 @@ do
   frame(30)
 end
 
+-- 67. A drawn idle pattern: the shape, saving, share codes and the editor
+do
+  local PT = loaded["mods/spells_to_pleasure/files/pattern.lua"]
+  local pt = PT.new()
+  check(PT.level(pt, 0.3) == 1 and PT.level(pt, 1.7) == 1, "a new pattern is flat full")
+  -- first half up, second half down
+  PT.stroke(pt, 1, 0, 16, 1)
+  PT.stroke(pt, 17, 1, 32, 0)
+  check(pt.values[1] == 0 and pt.values[16] == 1 and math.abs(pt.values[8] - 0.45) < 1e-9, "a stroke fills every step on the way, in 5% steps (" .. pt.values[8] .. ")")
+  pt.mode = "raw"
+  check(PT.at(pt, 0.01) == 0 and PT.at(pt, 15.5 / 32) == 1, "raw holds each step")
+  pt.mode = "bumpy"
+  local mid = PT.at(pt, 0.5 / 32)
+  check(mid > 0 and mid < pt.values[2], "bumpy goes straight between steps (" .. mid .. ")")
+  -- the seam: the last step leads into the first
+  pt.values[32] = 1; pt.values[1] = 0
+  local seam = PT.at(pt, 31.5 / 32)
+  check(math.abs(seam - 0.5) < 1e-9, "bumpy joins the end to the start (" .. seam .. ")")
+  pt.mode = "smooth"
+  pt._soft = nil
+  local prev, worst, inside = PT.at(pt, 0), 0, true
+  for k = 1, 400 do
+    local v = PT.at(pt, k / 400)
+    inside = inside and v >= 0 and v <= 1
+    worst = math.max(worst, math.abs(v - prev))
+    prev = v
+  end
+  check(inside, "smooth stays in 0..1")
+  check(worst < 0.08, "smooth has no jumps, even at the seam (" .. worst .. ")")
+  pt.length = 2
+  check(math.abs(PT.level(pt, 0.5) - PT.level(pt, 2.5)) < 1e-9, "the pattern loops")
+  PT.step_length(pt, 1)
+  check(pt.length == 2.5, "loop length steps up")
+  local back = PT.decode(PT.encode(pt))
+  local same = back and back.length == pt.length and back.mode == pt.mode
+  for i = 1, PT.N do same = same and back.values[i] == pt.values[i] end
+  check(same, "a pattern survives being written out")
+  check(PT.decode("hello") == nil, "bad pattern text is rejected")
+end
+do
+  local PT = loaded["mods/spells_to_pleasure/files/pattern.lua"]
+  local pt = PT.new()
+  PT.stroke(pt, 1, 0, 16, 1)
+  PT.stroke(pt, 17, 1, 32, 0)
+  pt.length = 2.5
+
+  -- stored with the toy's settings, and old settings still load
+  local P = profiles.new()
+  P:set("Toy", "shots", 0.5)
+  P:set_pattern("Toy", pt)
+  P:set_pattern("Only pattern", PT.new())
+  local saved = P:serialize()
+  local P2 = profiles.new(saved)
+  check(P2:pattern("Toy") and P2:pattern("Toy").length == 2.5 and P2:get("Toy", "shots", {}) == 0.5, "pattern is saved with the toy (" .. saved .. ")")
+  check(P2:pattern("Only pattern") ~= nil, "a toy with only a pattern is kept")
+  P2:reset("Toy")
+  check(P2:pattern("Toy") == nil, "reset removes the pattern")
+  -- share codes
+  local values = P:resolve("Toy", mod_state().defaults)
+  local plain = profiles.encode(values)
+  local code = profiles.encode(values, pt)
+  check(code:sub(1, #plain) == plain and code:find("%-P"), "a code with a pattern adds it at the end (" .. code .. ")")
+  local v2, p2 = profiles.decode(code)
+  check(v2 and v2.shots == 0.5 and p2 and p2.length == 2.5, "a code with a pattern pastes both")
+  local v3, p3 = profiles.decode(plain)
+  check(v3 and p3 == nil, "a code without one pastes no pattern")
+  local typo = code:sub(1, -3) .. (code:sub(-2, -2) == "A" and "B" or "A") .. code:sub(-1)
+  local v4, p4 = profiles.decode(typo)
+  check(v4 and p4 == nil, "a typo in the pattern drops only the pattern")
+end
+do
+  local PT = loaded["mods/spells_to_pleasure/files/pattern.lua"]
+
+  -- in game: the idle hum follows the pattern
+  local key = "Satisfyer Plug-ilicious 2"
+  local st = mod_state()
+  local slow = PT.new()
+  PT.stroke(slow, 1, 0, 16, 1)
+  PT.stroke(slow, 17, 1, 32, 0)
+  slow.length = 1
+  clock = clock + 1.1
+  frame(2)
+  local flat = device_peaks(30, function() st.profiles:set(key, "idle", 0.5) end)[4][0]
+  st.profiles:set_pattern(key, slow)
+  frame(2)
+  local lo, hi = 1, 0
+  local start = #server.sent
+  frame(70)
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    if cmd.DeviceIndex == 4 then
+      for _, sc in ipairs(cmd.Scalars) do
+        if sc.Index == 0 then lo = math.min(lo, sc.Scalar); hi = math.max(hi, sc.Scalar) end
+      end
+    end
+  end
+  check(flat > 0 and hi > flat * 0.8 and hi <= flat + 1e-6 and lo < flat * 0.2, "idle rises and falls with the pattern, up to the idle level (" .. lo .. ".." .. hi .. " of " .. flat .. ")")
+  st.profiles:set_pattern(key, nil)
+  st.profiles:set(key, "idle", nil)
+  frame(10)
+end
+do
+  local PT = loaded["mods/spells_to_pleasure/files/pattern.lua"]
+  local key = "Satisfyer Plug-ilicious 2"
+  local st = mod_state()
+
+  -- the editor: pick the toy, open it, draw
+  world.inventory_open = true; OnPausedChanged(true, true)
+  pause_frame(2)
+  if not has_text("Spells to Pleasure: toys") then gui_clicks[7303] = true pause_frame(2) end
+  click(key, 1, "left", "button")
+  click("[Idle pattern]", 1, "left", "button")
+  pause_frame(1)
+  check(has_text("Idle pattern: Satisfyer"), "the editor opens")
+  check(has_text("Idle is off"), "it says idle is off for this toy")
+  local cells_now = 0
+  for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells_now = cells_now + 1 end end
+  check(cells_now == 32, "the panel's cells are unchanged under the editor")
+  local xb = find_widget("Close the editor", 1, "button")
+  local ex, ey = xb.x - 286, xb.y - 2
+  local cx, cy = ex + 6, ey + 16
+  local function at(gx, gy) mouse_at = { gx * 2, gy * 2 } end
+  at(cx + 2, cy + 59)                    -- bottom left
+  pause_frame(1)
+  mouse.down = true
+  pause_frame(1)
+  for k = 1, 8 do at(cx + 2 + k * 16, cy + 59 - k * 7) pause_frame(1) end   -- sweep up to the right
+  mouse.down = false
+  pause_frame(1)
+  local drawn = st.profiles:pattern(key)
+  check(drawn ~= nil, "drawing makes a pattern")
+  if drawn then
+    check(drawn.values[1] < 0.1 and drawn.values[17] > 0.9, "the drawing follows the mouse (" .. drawn.values[1] .. ", " .. drawn.values[17] .. ")")
+    local gaps = false
+    for i = 2, 17 do if drawn.values[i] < drawn.values[i - 1] - 1e-9 then gaps = true end end
+    check(not gaps, "a quick sweep leaves no gaps")
+    check(drawn.values[32] == 1, "steps not drawn on stay as they were")
+  end
+  check(type(settings["spells_to_pleasure.toys"]) == "string" and settings["spells_to_pleasure.toys"]:find("~"), "the pattern is saved")
+  -- moving the mouse with the button up draws nothing
+  local before = PT.encode(drawn)
+  at(cx + 200, cy + 5)
+  pause_frame(3)
+  check(PT.encode(st.profiles:pattern(key)) == before, "no drawing with the button up")
+  -- while the editor is open, the toy plays the pattern (also paused)
+  local start2 = #server.sent
+  pause_frame(70)
+  local top = 0
+  for _, cmd in ipairs(scalar_cmds_since(start2)) do
+    if cmd.DeviceIndex == 4 then for _, sc in ipairs(cmd.Scalars) do top = math.max(top, sc.Scalar) end end
+  end
+  check(top > 0.2, "the editor plays the pattern on the toy (" .. top .. ")")
+  click("Bumpy", 1, "left", "button")
+  check(st.profiles:pattern(key).mode == "bumpy", "joins can be changed")
+  click("Steady", 1, "left", "button")
+  check(st.profiles:pattern(key) == nil, "Steady removes the pattern")
+  click("Close the editor", 1, "left", "button")
+  pause_frame(1)
+  check(not has_text("Idle pattern: Satisfyer"), "the editor closes")
+  click(key, 1, "left", "button")        -- unpick
+  mouse_at = { -1, -1 }
+  world.inventory_open = false; OnPausedChanged(false, false)
+  frame(30)
+end
+
 -- 61. A new Intiface address in Mod Settings is used right away
 do
   local opens = server.open_calls

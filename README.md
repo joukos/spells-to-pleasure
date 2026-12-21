@@ -123,6 +123,18 @@ its settings on the clipboard as a short code like `NH1-AAAAAAA62K2K`. To use
 someone's code, copy it, pick your toy and click **[Paste code]**. **[Reset]**
 puts the picked toy back to the defaults.
 
+**Idle pattern:** instead of a steady hum, the idle hum can follow a shape you
+draw. Pick a toy and click **[Idle pattern]**. Hold the left mouse button and
+draw across the box: left to right is time, height is strength, and the top
+is the toy's idle level. The toy plays the drawing while the editor is open,
+so you can feel it as you go (if its idle hum is off, it plays here only).
+**Loop** sets how long one pass takes, from half a second to 8 seconds, and
+the joins between steps can be **Raw** (steps as drawn), **Bumpy** (straight
+lines) or **Smooth** (slightly rounded, the default). Bumpy and Smooth also
+soften the jump from the end of the loop back to its start. **[Steady]**
+removes the pattern. A gold corner on the idle cell means the toy has one,
+and it goes along in the share code.
+
 ## Mod settings
 
 Under **Mods > Mod settings**. These apply to every toy; event strengths are

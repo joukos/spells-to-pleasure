@@ -7,8 +7,14 @@
 --
 -- Settings travel as a short share code such as NH1-AAAAAAA62K2K: the
 -- letters after "NH1-" are the values in FIELDS order, then a check letter.
+-- A toy with a drawn idle pattern adds "-P" and the pattern (pattern.lua),
+-- which older versions simply ignore.
 
 local M = {}
+
+-- The idle pattern's own module (a drawn shape, see pattern.lua).
+local pattern = dofile_once("mods/spells_to_pleasure/files/pattern.lua")
+M.pattern = pattern
 
 local DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -70,14 +76,20 @@ end
 
 -- `stored` is what serialize() gave earlier (or nil).
 function M.new(stored)
-  local self = setmetatable({ toys = {}, order = {}, last_on = {} }, Profiles)
+  local self = setmetatable({ toys = {}, order = {}, last_on = {}, patterns = {} }, Profiles)
   if type(stored) == "string" then
     local body = stored:match("^v1;(.*)$") or ""
     for entry in body:gmatch("[^|]+") do
       local name, vals = entry:match("^(.-)=(.*)$")
+      local pat
+      if vals then
+        local v, ptext = vals:match("^(.-)~(.*)$")
+        if v then vals, pat = v, pattern.decode(ptext) end
+      end
       -- (stored by an older version: fewer fields, the rest follow defaults)
       if name and #vals >= 1 and #vals <= #M.FIELDS then
         local key = unescape(name)
+        self.patterns[key] = pat
         local t = {}
         for i, f in ipairs(M.FIELDS) do
           if i > #vals then break end
@@ -96,8 +108,9 @@ end
 function Profiles:serialize()
   local parts = {}
   for _, key in ipairs(self.order) do
-    local t = self.toys[key]
-    if t and next(t) then
+    local t = self.toys[key] or {}
+    local pat = self.patterns[key]
+    if next(t) or pat then
       local vals = {}
       for i, f in ipairs(M.FIELDS) do
         local v = t[f.id]
@@ -106,7 +119,7 @@ function Profiles:serialize()
           vals[i] = DIGITS:sub(n + 1, n + 1)
         end
       end
-      parts[#parts + 1] = escape(key) .. "=" .. table.concat(vals)
+      parts[#parts + 1] = escape(key) .. "=" .. table.concat(vals) .. (pat and ("~" .. pattern.encode(pat)) or "")
     end
   end
   return "v1;" .. table.concat(parts, "|")
@@ -116,7 +129,7 @@ end
 function Profiles:known()
   local out = {}
   for _, key in ipairs(self.order) do
-    if self.toys[key] and next(self.toys[key]) then out[#out + 1] = key end
+    if (self.toys[key] and next(self.toys[key])) or self.patterns[key] then out[#out + 1] = key end
   end
   return out
 end
@@ -172,6 +185,21 @@ end
 function Profiles:reset(key)
   self.toys[key] = nil
   self.last_on[key] = nil
+  self.patterns[key] = nil
+end
+
+-- The toy's drawn idle pattern, or nil (a steady hum).
+function Profiles:pattern(key)
+  return self.patterns[key]
+end
+
+-- Set or clear (nil) the toy's idle pattern.
+function Profiles:set_pattern(key, p)
+  if p and not self.toys[key] then
+    self.toys[key] = {}
+    self.order[#self.order + 1] = key
+  end
+  self.patterns[key] = p
 end
 
 -- Every value in effect for a toy.
@@ -212,7 +240,7 @@ end
 
 -- Share codes ------------------------------------------------------------
 
-function M.encode(values)
+function M.encode(values, pat)
   local chars, sum = {}, 0
   for i, f in ipairs(M.FIELDS) do
     local n = to_index(f, values[f.id] or 0)
@@ -220,10 +248,32 @@ function M.encode(values)
     sum = sum + n * (i + 1)
   end
   local c = sum % 36
-  return "NH1-" .. table.concat(chars) .. DIGITS:sub(c + 1, c + 1)
+  local code = "NH1-" .. table.concat(chars) .. DIGITS:sub(c + 1, c + 1)
+  if pat then
+    local ptext = pattern.encode(pat)
+    local psum = 0
+    for i = 1, #ptext do psum = psum + (DIGITS:find(ptext:sub(i, i), 1, true) - 1) * (i + 1) end
+    code = code .. "-P" .. ptext .. DIGITS:sub(psum % 36 + 1, psum % 36 + 1)
+  end
+  return code
 end
 
--- values table, or nil and a reason.
+-- The idle pattern part of a code ("-P..." after the values), or nil.
+local function decode_pattern(s)
+  local ptext = s:match("NH1%-%w+%-P(%w+)")
+  if not ptext or #ptext ~= pattern.N + 3 then return nil end
+  local body, check = ptext:sub(1, -2), ptext:sub(-1)
+  local psum = 0
+  for i = 1, #body do
+    local n = DIGITS:find(body:sub(i, i), 1, true)
+    if not n then return nil end
+    psum = psum + (n - 1) * (i + 1)
+  end
+  if DIGITS:sub(psum % 36 + 1, psum % 36 + 1) ~= check then return nil end
+  return pattern.decode(body)
+end
+
+-- values table and the idle pattern (or nil), or nil and a reason.
 function M.decode(text)
   if type(text) ~= "string" then return nil, "no text" end
   local s = text:upper():gsub("%s", "")
@@ -246,13 +296,14 @@ function M.decode(text)
   end
   local check = DIGITS:find(body:sub(-1), 1, true)
   if not check or (check - 1) ~= sum % 36 then return nil, "the code has a typo (check letter does not match)" end
-  return values
+  return values, decode_pattern(s)
 end
 
 -- Give a toy every value from a code (values an older code lacks follow the
 -- defaults).
-function Profiles:apply(key, values)
+function Profiles:apply(key, values, pat)
   for _, f in ipairs(M.FIELDS) do self:set(key, f.id, values[f.id]) end
+  self:set_pattern(key, pat)
 end
 
 return M

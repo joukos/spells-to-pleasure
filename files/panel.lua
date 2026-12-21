@@ -11,7 +11,12 @@
 --   status    connection text for the title row
 --   shift     Shift is held
 --   message   short text for the footer (optional)
+--   now       time in seconds
 --   on_test(key), on_copy(key), on_paste(key), on_changed()
+--
+-- The idle pattern editor opens above the panel for the picked toy
+-- ([Idle pattern] in the footer). M.editing is the toy being edited, so the
+-- caller can play the pattern on it while the editor is open.
 
 local MOD_PATH = "mods/spells_to_pleasure/"
 local PX = MOD_PATH .. "files/ui/px.png"
@@ -30,10 +35,12 @@ function M.setup(profiles_module)
   end
   table.sort(fields, function(a, b) return a.column < b.column end)
   M.FIELD_BY_ID = profiles_module.BY_ID
+  M.pattern = profiles_module.pattern
 end
 
 M.selected = nil
 M.hint_frames = 0
+M.editing = nil
 
 local CELL_W = 18
 local id = 0
@@ -195,7 +202,16 @@ local function cell(gui, ctx, key, f, x, y)
   clickable(gui)
   local clicked, right = GuiImageButton(gui, nid(), x, y, "", CELL)
   local step = repeating(gui, ctx, key .. "|" .. f.id, clicked, right, { x, y, CELL_W, 12 })
-  tooltip(gui, describe(f, v, own))
+  local pat = (f.id == "idle") and P:pattern(key) or nil
+  local title, desc = describe(f, v, own)
+  if f.id == "idle" then
+    if pat then
+      desc = desc .. string.format("\nPlays the drawn pattern (%s s loop, %s). Pick the toy and use [Idle pattern] to change it.", tostring(pat.length), pat.mode)
+    else
+      desc = desc .. "\nA steady hum. Pick the toy and use [Idle pattern] to draw a pattern instead."
+    end
+  end
+  tooltip(gui, title, desc)
   -- bar: fills to the top at the field's maximum; gains mark 100% halfway
   local h = math.floor(10 * math.min(1, v / f.max) + 0.5)
   local strong = f.kind == "gain" and v > 1
@@ -212,6 +228,8 @@ local function cell(gui, ctx, key, f, x, y)
     z(gui, -110)
     GuiText(gui, x + math.floor((CELL_W - tw) / 2 + 0.5), y + 4, label, 1, SMALL_FONT)
   end
+  -- a gold corner when the idle hum follows a drawn pattern
+  if f.id == "idle" then rect(gui, x + CELL_W - 4, y + 1, pat and 3 or 0, 2, 0.94, 0.78, 0.43, 1, -111) end
 
   if clicked and ctx.shift then P:toggle_off(key, f.id, ctx.defaults)
   elseif right and ctx.shift then P:set(key, f.id, nil)
@@ -371,6 +389,10 @@ function M.draw(gui, ctx)
     if clicked and not have then M.hint_frames = 180 end
     return clicked and have
   end
+  if usable(button(gui, x0 + W - 262, fy, "[Idle pattern]", dim, dim, dim)) then
+    M.editing = (M.editing ~= M.selected) and M.selected or nil
+  end
+  tooltip(gui, "Idle pattern", "Draw the shape of the picked toy's idle hum\ninstead of a steady level.")
   if usable(button(gui, x0 + W - 180, fy, "[Copy code]", dim, dim, dim)) and ctx.on_copy then ctx.on_copy(M.selected) end
   tooltip(gui, "Copy code", "Copies the picked toy's settings as a short code\nyou can paste anywhere to share.")
   if usable(button(gui, x0 + W - 116, fy, "[Paste code]", dim, dim, dim)) and ctx.on_paste then
@@ -383,9 +405,155 @@ function M.draw(gui, ctx)
   end
   tooltip(gui, "Reset", "The picked toy goes back to the defaults.")
 
+  -- The editor's widgets come after all of the panel's, so opening it
+  -- doesn't shift the panel's ids.
+  if M.editing and not connected[M.editing] and not P.toys[M.editing] then M.editing = nil end
+  if M.editing then
+    if M.draw_editor(gui, ctx, M.editing, x0 + W, y0) then changed = true end
+  end
+
   if GuiIdPop then GuiIdPop(gui) end
   if changed and ctx.on_changed then ctx.on_changed() end
   return close
+end
+
+-- Idle pattern editor ------------------------------------------------------
+
+local ED_W, CANVAS_W, CANVAS_H = 300, 256, 60
+local CURVE_POINTS = 128
+M.stroke = nil  -- { i=, v= } while the left button draws
+
+local function canvas_point(gui, cx, cy)
+  local mx, my = mouse_pos(gui)
+  if not mx then return nil end
+  local N = M.pattern.N
+  local i = math.floor((mx - cx) / (CANVAS_W / N)) + 1
+  i = math.max(1, math.min(N, i))
+  local v = 1 - (my - cy) / CANVAS_H
+  return i, math.max(0, math.min(1, v)), mx, my
+end
+
+-- Draws the editor with its right edge at `right` and its bottom just above
+-- `bottom`. Returns true when the pattern changed (and needs saving).
+function M.draw_editor(gui, ctx, key, right, bottom)
+  local pat_mod = M.pattern
+  local P = ctx.profiles
+  local now = ctx.now or 0
+  local stored = P:pattern(key)
+  local p = stored or pat_mod.new()
+  local changed = false
+  local function keep()
+    if not stored then
+      P:set_pattern(key, p)
+      stored = p
+    end
+    changed = true
+  end
+
+  local H = CANVAS_H + 52
+  local x0 = right - ED_W
+  local y0 = math.max(4, bottom - H - 4)
+  if GuiImageNinePiece then
+    z(gui, -100)
+    GuiImageNinePiece(gui, nid(), x0, y0, ED_W, H, 1)
+  else
+    rect(gui, x0, y0, ED_W, H, 0.05, 0.04, 0.06, 0.92, -100)
+  end
+  local label = key
+  if #label > 24 then label = label:sub(1, 23) .. "~" end
+  text(gui, x0 + 4, y0 + 2, "Idle pattern: " .. label, 0.94, 0.78, 0.43)
+  if button(gui, x0 + ED_W - 14, y0 + 2, "[x]") then M.editing = nil end
+  tooltip(gui, "Close the editor", "The pattern is kept.")
+
+  -- canvas
+  local cx, cy = x0 + 6, y0 + 16
+  rect(gui, cx, cy, CANVAS_W, CANVAS_H, 0.1, 0.09, 0.11, 1, -103)
+  rect(gui, cx, cy + CANVAS_H / 2, CANVAS_W, 1, 0.2, 0.19, 0.21, 1, -104)
+  local N = pat_mod.N
+  local colw = CANVAS_W / N
+  for i = 1, N do
+    local h = math.floor(CANVAS_H * p.values[i] + 0.5)
+    rect(gui, cx + (i - 1) * colw + 1, cy + CANVAS_H - h, colw - 2, h, 0.35, 0.16, 0.3, 0.8, -104)
+  end
+  -- what plays, with the joins
+  for k = 0, CURVE_POINTS - 1 do
+    local v = pat_mod.at(p, (k + 0.5) / CURVE_POINTS)
+    local px = cx + k * CANVAS_W / CURVE_POINTS
+    local py = cy + math.min(CANVAS_H - 2, math.floor((1 - v) * CANVAS_H + 0.5))
+    rect(gui, px, py, CANVAS_W / CURVE_POINTS, 2, 0.94, 0.55, 0.78, 1, -106)
+  end
+  local phase = (now / p.length) % 1
+  rect(gui, cx + math.floor(phase * CANVAS_W), cy, 1, CANVAS_H, 0.94, 0.78, 0.43, 0.7, -107)
+
+  -- drawing: hold the left button and move across the canvas
+  local i, v, mx, my = canvas_point(gui, cx, cy)
+  local inside = mx and mx >= cx and mx < cx + CANVAS_W and my >= cy and my < cy + CANVAS_H
+  if M.stroke and not mouse_down(1) then
+    M.stroke = nil
+  elseif not M.stroke and mouse.pressed[1] and inside then
+    M.stroke = { i = i, v = v }
+    pat_mod.set(p, i, v)
+    keep()
+  elseif M.stroke and i then
+    if i ~= M.stroke.i or math.abs(v - M.stroke.v) > 0.01 then
+      pat_mod.stroke(p, M.stroke.i, M.stroke.v, i, v)
+      M.stroke.i, M.stroke.v = i, v
+      keep()
+    end
+  end
+
+  -- side: hints
+  local sx = cx + CANVAS_W + 6
+  text(gui, sx, cy, "100%", 0.5, 0.48, 0.45)
+  text(gui, sx, cy + CANVAS_H / 2 - 5, "50%", 0.5, 0.48, 0.45)
+  text(gui, sx, cy + CANVAS_H - 10, "0", 0.5, 0.48, 0.45)
+
+  -- controls
+  local ry = cy + CANVAS_H + 4
+  text(gui, cx, ry, "Loop", 0.5, 0.48, 0.45)
+  if button(gui, cx + 24, ry, "<", 0.5, 0.48, 0.45) then pat_mod.step_length(p, -1) keep() end
+  text(gui, cx + 32, ry, string.format("%.1f s", p.length), 1, 1, 1)
+  if button(gui, cx + 60, ry, ">", 0.5, 0.48, 0.45) then pat_mod.step_length(p, 1) keep() end
+  tooltip(gui, "Loop length", "How long the drawing takes to play before it starts again.")
+
+  local JOINS = {
+    raw = { "Raw", "Each step holds its level, then jumps to the next.\nThe loop jumps from the end to the start too." },
+    bumpy = { "Bumpy", "Straight lines from step to step,\nand from the end back to the start." },
+    smooth = { "Smooth", "Rounded a little, also where the loop\nstarts again. The default." },
+  }
+  local jx = cx + 80
+  for _, m in ipairs(pat_mod.MODES) do
+    local name = JOINS[m][1]
+    local picked
+    if p.mode == m then picked = button(gui, jx, ry, "[" .. name .. "]", 0.94, 0.78, 0.43)
+    else picked = button(gui, jx, ry, "[" .. name .. "]", 0.6, 0.58, 0.55) end
+    tooltip(gui, name, JOINS[m][2])
+    if picked and p.mode ~= m then p.mode = m keep() end
+    jx = jx + #name * 5 + 16
+  end
+
+  local idle = P:get(key, "idle", ctx.defaults) or 0
+  local hy = ry + 12
+  if idle > 0 then
+    text(gui, cx, hy, "Hold the left button and draw. Top = idle level (" .. percent(idle) .. "%).", 0.5, 0.48, 0.45)
+  else
+    text(gui, cx, hy, "Idle is off for this toy: this only plays here.", 0.94, 0.62, 0.35)
+  end
+  if button(gui, x0 + ED_W - 50, ry, "[Steady]", stored and 1 or 0.45, stored and 1 or 0.45, stored and 1 or 0.45) and stored then
+    P:set_pattern(key, nil)
+    changed = true
+  end
+  tooltip(gui, "Steady", "Remove the pattern: a steady hum at the idle level again.")
+  return changed
+end
+
+-- While the editor is open, the level to play on the toy being edited.
+function M.preview_level(ctx_profiles, defaults, now)
+  if not M.editing then return nil end
+  local p = ctx_profiles:pattern(M.editing) or M.pattern.new()
+  local idle = ctx_profiles:get(M.editing, "idle", defaults) or 0
+  if idle <= 0 then idle = 0.4 end
+  return idle * M.pattern.level(p, now)
 end
 
 return M
