@@ -63,11 +63,15 @@ end
 local function tooltip(gui, title, desc)
   if GuiTooltip then GuiTooltip(gui, title, desc or "") end
 end
+-- Widget ids must stay the same from frame to frame: the game animates a
+-- widget by its id, and an id that shifts to another widget makes the
+-- panel twitch. So an empty rectangle still uses up its id.
 local function rect(gui, x, y, w, h, r, g, b, a, depth)
+  local wid = nid()
   if w <= 0 or h <= 0 then return end
   color(gui, r, g, b, a)
   z(gui, depth or -104)
-  GuiImage(gui, nid(), x, y, PX, 1, w, h)
+  GuiImage(gui, wid, x, y, PX, 1, w, h)
 end
 
 local function percent(v) return tostring(math.floor(v * 100 + 0.5)) end
@@ -194,11 +198,9 @@ local function cell(gui, ctx, key, f, x, y)
   tooltip(gui, describe(f, v, own))
   -- bar: fills to the top at the field's maximum; gains mark 100% halfway
   local h = math.floor(10 * math.min(1, v / f.max) + 0.5)
-  if h > 0 then
-    local strong = f.kind == "gain" and v > 1
-    if strong then rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.86, 0.35, 0.67, 0.9)
-    else rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.59, 0.24, 0.47, 0.9) end
-  end
+  local strong = f.kind == "gain" and v > 1
+  if strong then rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.86, 0.35, 0.67, 0.9)
+  else rect(gui, x + 1, y + 11 - h, CELL_W - 2, h, 0.59, 0.24, 0.47, 0.9) end
   if v <= 0 then
     text(gui, x + 6, y + 1, "-", 0.45, 0.42, 0.4)
   else
