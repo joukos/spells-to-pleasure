@@ -311,7 +311,7 @@ function M.draw(gui, ctx)
     end
     local sel = (M.selected == key)
     local label = key
-    if #label > 20 then label = label:sub(1, 19) .. "~" end
+    if #label > 20 then label = label:sub(1, 18) .. ".." end
     local picked
     if sel then picked = button(gui, x0 + 18, y - 1, label, 0.94, 0.78, 0.43)
     else picked = button(gui, x0 + 18, y - 1, label, 1, 1, 1) end
@@ -352,7 +352,7 @@ function M.draw(gui, ctx)
 
   for _, key in ipairs(away) do
     local label = key
-    if #label > 20 then label = label:sub(1, 19) .. "~" end
+    if #label > 20 then label = label:sub(1, 18) .. ".." end
     local sel = (M.selected == key)
     local picked
     if sel then picked = button(gui, x0 + 18, y - 1, label, 0.94, 0.78, 0.43)
@@ -455,7 +455,7 @@ function M.draw_editor(gui, ctx, key, right, bottom)
   local motors = 2
   for _, toy in ipairs(ctx.toys or {}) do if toy.key == key then motors = toy.motors end end
 
-  local H = CANVAS_H + 62
+  local H = CANVAS_H + 54
   local x0 = right - ED_W
   local y0 = math.max(4, bottom - H - 4)
   if GuiImageNinePiece then
@@ -465,7 +465,7 @@ function M.draw_editor(gui, ctx, key, right, bottom)
     rect(gui, x0, y0, ED_W, H, 0.05, 0.04, 0.06, 0.92, -100)
   end
   local label = key
-  if #label > 24 then label = label:sub(1, 23) .. "~" end
+  if #label > 40 then label = label:sub(1, 38) .. ".." end
   text(gui, x0 + 4, y0 + 2, "Idle pattern: " .. label, 0.94, 0.78, 0.43)
   if button(gui, x0 + ED_W - 14, y0 + 2, "[x]") then M.editing = nil end
   tooltip(gui, "Close the editor", "The pattern is kept.")
