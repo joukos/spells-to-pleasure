@@ -72,6 +72,51 @@ end
 
 local function percent(v) return tostring(math.floor(v * 100 + 0.5)) end
 
+-- Holding a mouse button on a value repeats the step: once at once, then
+-- again after HOLD_DELAY, then every HOLD_RATE seconds until it's let go or
+-- the mouse leaves the button. Works whether the game reports the click on
+-- press or on release (a release after repeating doesn't step once more).
+M.HOLD_DELAY = 0.35
+M.HOLD_RATE = 0.06
+M.hold = nil
+local function mouse_down(btn)
+  return InputIsMouseButtonDown and InputIsMouseButtonDown(btn) and true or false
+end
+local function hovered(gui)
+  if not GuiGetPreviousWidgetInfo then return false end
+  local ok, _, _, h = pcall(GuiGetPreviousWidgetInfo, gui)
+  return ok and h and true or false
+end
+-- Returns "left", "right" or nil: a step to take this frame for widget `wid`.
+local function repeating(gui, ctx, wid, clicked, right)
+  local now = ctx.now or 0
+  local over = hovered(gui)
+  local h = M.hold
+  local was_repeated = h and h.id == wid and h.repeated
+  if h and h.id == wid and not (over and mouse_down(h.btn)) then M.hold, h = nil, nil end
+  if clicked or right then
+    if was_repeated then return nil end
+    local btn = clicked and 1 or 2
+    if not ctx.shift then M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY } end
+    return btn == 1 and "left" or "right"
+  end
+  if ctx.shift or not over then return nil end
+  if not h then
+    for btn = 1, 2 do
+      if mouse_down(btn) then
+        M.hold = { id = wid, btn = btn, next = now + M.HOLD_DELAY }
+        break
+      end
+    end
+    return nil
+  end
+  if h.id == wid and now >= h.next then
+    h.next = now + M.HOLD_RATE
+    h.repeated = true
+    return h.btn == 1 and "left" or "right"
+  end
+end
+
 
 local function describe(f, v, own)
   local value = (not v or v <= 0) and "off" or (percent(v) .. "%")
@@ -83,7 +128,7 @@ local function describe(f, v, own)
     how = "Strength of this effect on its own."
   end
   return f.label .. ": " .. value .. " (" .. from .. ")",
-    how .. "\nLeft click: +" .. percent(f.step) .. "%   Right click: -" .. percent(f.step) .. "%"
+    how .. "\nLeft click: +" .. percent(f.step) .. "%   Right click: -" .. percent(f.step) .. "% (hold to repeat)"
     .. "\nShift+left click: off / back on   Shift+right click: back to default"
 end
 
@@ -95,6 +140,7 @@ local function cell(gui, ctx, key, f, x, y)
   z(gui, -102)
   clickable(gui)
   local clicked, right = GuiImageButton(gui, nid(), x, y, "", CELL)
+  local step = repeating(gui, ctx, key .. "|" .. f.id, clicked, right)
   tooltip(gui, describe(f, v, own))
   -- bar: fills to the top at the field's maximum; gains mark 100% halfway
   local h = math.floor(10 * math.min(1, v / f.max) + 0.5)
@@ -117,15 +163,15 @@ local function cell(gui, ctx, key, f, x, y)
 
   if clicked and ctx.shift then P:toggle_off(key, f.id, ctx.defaults)
   elseif right and ctx.shift then P:set(key, f.id, nil)
-  elseif clicked then P:adjust(key, f.id, 1, ctx.defaults)
-  elseif right then P:adjust(key, f.id, -1, ctx.defaults)
+  elseif step == "left" then P:adjust(key, f.id, 1, ctx.defaults)
+  elseif step == "right" then P:adjust(key, f.id, -1, ctx.defaults)
   else return false end
   return true
 end
 
 local COL0, PITCH = 124, 21
 local ROW_H = 22
-M.WIDTH = 525
+M.WIDTH = 546
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end
@@ -209,10 +255,12 @@ function M.draw(gui, ctx)
     -- overall strength
     local all, own_all = P:get(key, "all", ctx.defaults)
     local fa = M.FIELD_BY_ID.all
-    if button(gui, xa - 4, y + 1, "<", 0.5, 0.48, 0.45) then P:adjust(key, "all", -1, ctx.defaults) changed = true end
+    local down_click = button(gui, xa - 4, y + 1, "<", 0.5, 0.48, 0.45)
+    if repeating(gui, ctx, key .. "|all<", down_click, false) then P:adjust(key, "all", -1, ctx.defaults) changed = true end
     if own_all then text(gui, xa + 4, y + 1, percent(all or 0) .. "%", 0.94, 0.78, 0.43)
     else text(gui, xa + 4, y + 1, percent(all or 0) .. "%", 0.72, 0.7, 0.66) end
-    if button(gui, xa + 30, y + 1, ">", 0.5, 0.48, 0.45) then P:adjust(key, "all", 1, ctx.defaults) changed = true end
+    local up_click = button(gui, xa + 30, y + 1, ">", 0.5, 0.48, 0.45)
+    if repeating(gui, ctx, key .. "|all>", up_click, false) then P:adjust(key, "all", 1, ctx.defaults) changed = true end
     tooltip(gui, "Overall strength " .. percent(all or 0) .. "%", "Steps of " .. percent(fa.step) .. "%.")
 
     -- hits motor

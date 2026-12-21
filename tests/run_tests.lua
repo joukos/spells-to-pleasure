@@ -148,8 +148,8 @@ world.parents = {}          -- item id -> parent id
 GameIsInventoryOpen = function() return world.inventory_open end
 GameGetAllInventoryItems = function() return world.items end
 EntityGetParent = function(e) return world.parents[e] or 0 end
-local mouse = { down = false }
-InputIsMouseButtonDown = function(b) return b == 1 and mouse.down end
+local mouse = { down = false, right = false }
+InputIsMouseButtonDown = function(b) return (b == 1 and mouse.down) or (b == 2 and mouse.right) end
 GameGetCameraBounds = function() return -320, -180, 640, 360 end
 EntityGetTransform = function(e) local en = world.entities[e]; return en.x, en.y end
 EntityHasTag = function(e, tag) local en = world.entities[e]; return en ~= nil and en.tags[tag] == true end
@@ -192,6 +192,11 @@ GuiButton = function(_, id, _, _, text) return widget("button", id, text) end
 GuiImageButton = function(_, id) return widget("imgbtn", id) end
 GuiImage = function(_, id, _, _, sprite) widget("image", id, sprite) end
 GuiTooltip = function(_, title) if last_widget then last_widget.tip = title end end
+local hover_id = nil   -- the widget id the mouse is over, for hold-to-repeat
+GuiGetPreviousWidgetInfo = function()
+  local over = last_widget ~= nil and hover_id ~= nil and last_widget.id == hover_id
+  return false, false, over
+end
 GuiIdPushString = function(_, s) gui_scope = s end
 GuiIdPop = function() gui_scope = nil end
 GuiColorSetForNextWidget = function() end
@@ -1088,7 +1093,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 26, "thirteen event cells per toy (" .. cells .. ")")
+check(cells == 28, "fourteen event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -1108,6 +1113,42 @@ check(type(settings["spells_to_pleasure.toys"]) == "string" and settings["spells
 click("Wand shots:", 1, "right", "imgbtn")
 pause_frame(1)
 check(find_widget("Wand shots: 90% (set for this toy)", 1, "imgbtn"), "right click lowers by 10%")
+do
+  -- holding the mouse button repeats the step, reasonably fast
+  local function shots() return (mod_state().profiles:get("Satisfyer Plug-ilicious 2", "shots", mod_state().defaults)) end
+  local w = find_widget("Wand shots:", 1, "imgbtn")
+  hover_id = w.id
+  mouse.down = true
+  scoped_clicks[w.id] = "left"           -- the press
+  pause_frame(1)
+  check(math.abs(shots() - 1.0) < 1e-6, "a click steps once (" .. shots() .. ")")
+  pause_frame(15)                        -- 0.25 s: still waiting before repeating
+  check(math.abs(shots() - 1.0) < 1e-6, "no repeat right away (" .. shots() .. ")")
+  pause_frame(30)                        -- 0.5 s more
+  local held_to = shots()
+  check(held_to >= 1.5, "holding repeats the step (" .. held_to .. ")")
+  mouse.down = false
+  scoped_clicks[w.id] = "left"           -- a game reporting the click on release
+  pause_frame(1)
+  check(shots() == held_to, "letting go doesn't step once more (" .. held_to .. " -> " .. shots() .. ")")
+  pause_frame(30)
+  check(shots() == held_to, "and the repeat stops")
+  -- right button held lowers
+  mouse.right = true
+  pause_frame(40)
+  mouse.right = false
+  pause_frame(1)
+  check(shots() < held_to - 0.3, "holding the right button lowers (" .. shots() .. ")")
+  -- moving off the button stops it
+  mouse.down = true
+  hover_id = nil
+  local before = shots()
+  pause_frame(40)
+  mouse.down = false
+  check(shots() == before, "nothing repeats when the mouse isn't on the button")
+  mod_state().profiles:set("Satisfyer Plug-ilicious 2", "shots", 0.9)
+  pause_frame(1)
+end
 -- shift + right click goes back to Mod Settings
 held[225] = true
 click("Wand shots:", 1, "right", "imgbtn")
@@ -1930,6 +1971,131 @@ do
   check(far[4][1] > 0 and far[4][1] < near[4][1], "milder farther away (" .. far[4][1] .. ")")
   local portal = spawn("tentacle_portal", 40)
   check(portal[4][1] < 0.6, "the portal itself doesn't lash (" .. portal[4][1] .. ")")
+end
+
+-- 62. Worms: a deep rumble near one, bigger worms harder
+do
+  local base_first = EntityGetFirstComponentIncludingDisabled
+  EntityGetFirstComponentIncludingDisabled = function(e, t)
+    if t == "WormComponent" and (world.worms or {})[e] then return 790000 + e end
+    return base_first(e, t)
+  end
+  local base_get = ComponentGetValue2
+  ComponentGetValue2 = function(c, field)
+    if c > 790000 and c < 800000 then
+      if field == "hitbox_radius" then return world.worms[c - 790000] end
+      return nil
+    end
+    return base_get(c, field)
+  end
+  world.worms = {}
+  local wid = 810
+  local function worm(radius, x)
+    wid = wid + 1
+    world.worms[wid] = radius
+    local pk = device_peaks(60, function() place(wid, x, 0, { worm = true, enemy = true }) end)
+    world.entities[wid].alive = false
+    frame(30)
+    return pk
+  end
+  local big = worm(9, 60)
+  check(big[4][0] >= 0.7 and big[4][1] >= 0.4, "a big worm close by rumbles hard on both motors (" .. big[4][0] .. ", " .. big[4][1] .. ")")
+  local small = worm(5, 60)
+  check(small[4][0] > 0 and small[4][0] < big[4][0], "a regular worm less (" .. small[4][0] .. ")")
+  local tiny = worm(2, 60)
+  check(tiny[4][0] > 0 and tiny[4][0] < small[4][0], "a tiny one only a little (" .. tiny[4][0] .. ")")
+  local far = worm(9, 300)
+  check(far[4][0] > 0 and far[4][0] < big[4][0] * 0.6, "a big worm far off is a distant rumble (" .. far[4][0] .. ")")
+  local away = worm(9, 600)
+  check(away[4][0] == 0, "nothing from a worm off screen")
+  toy_set("quakes", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = worm(9, 60)
+  check(muted[4][0] == 0, "follows the toy's Earthquakes level")
+  toy_set("quakes", nil)
+  EntityGetFirstComponentIncludingDisabled = base_first
+  ComponentGetValue2 = base_get
+end
+
+-- 63. Spiral Shot hums low; the Circle spells each have their own feel
+do
+  local id = 830
+  local function spawn(file, x, frames)
+    id = id + 1
+    world.projectiles[id] = { damage = 0, radius = 0 }
+    world.filenames[id] = "data/entities/projectiles/deck/" .. file .. ".xml"
+    local start = #server.sent
+    place(id, x, 0, { projectile = true })
+    frame(frames or 90)
+    local a, b, as = 0, 0, {}
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar); as[#as + 1] = sc.Scalar else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    world.entities[id].alive = false
+    frame(30)
+    return a, b, as
+  end
+  local a, b = spawn("spiral_shot", 20)
+  check(a >= 0.25 and a <= 0.6 and b < 0.05, "Spiral Shot: a low hum on the steady motor only (" .. a .. ", " .. b .. ")")
+  local fa = spawn("spiral_shot", 150)
+  check(fa < a, "fainter farther away (" .. fa .. ")")
+  -- circles: gentle, a bit more inside, and different from each other
+  local inside = spawn("shield_field", 10)
+  local edge = spawn("shield_field", 60)
+  check(inside > 0 and inside <= 0.65, "standing in a circle is felt but not overpowering (" .. inside .. ")")
+  check(edge > 0 and edge < inside, "a bit less just outside it (" .. edge .. ")")
+  local gone = spawn("shield_field", 400)
+  check(gone == 0, "nothing far from a circle")
+  local function signature(file)
+    local _, _, as = spawn(file, 10, 120)
+    local sum, n = 0, 0
+    for i = 2, #as do sum = sum + math.abs(as[i] - as[i - 1]); n = n + 1 end
+    local mean = 0
+    for _, v in ipairs(as) do mean = mean + v end
+    return (n > 0 and sum / n or 0), (#as > 0 and mean / #as or 0)
+  end
+  local seen = {}
+  local distinct = true
+  for _, file in ipairs({ "berserk_field", "levitation_field", "shield_field", "freeze_field",
+                          "teleportation_field", "regeneration_field" }) do
+    local jitter, mean = signature(file)
+    local key = string.format("%.2f/%.2f", jitter, mean)
+    if seen[key] then distinct = false end
+    seen[key] = file
+    check(mean > 0, file .. " is felt (" .. key .. ")")
+  end
+  check(distinct, "the circles don't all feel the same")
+  toy_set("circles", 0)
+  clock = clock + 1.1
+  frame(2)
+  local muted = spawn("shield_field", 10)
+  check(muted == 0, "follows the toy's Circle spells level")
+  toy_set("circles", nil)
+end
+
+-- 64. Not everything at once: only the strongest continuous feels play
+do
+  local H = loaded["mods/spells_to_pleasure/files/haptics.lua"]
+  local e = H.new()
+  e:set_black_hole(0.9)
+  e:set_saw(0.8)
+  local two = e:mix(1.234, {})
+  e:set_plasma(0.3)
+  local three = e:mix(1.234, {})
+  e:set_spiral(0.2)
+  e:set_circle({ style = "thunder", level = 0.2, inside = false })
+  local five = e:mix(1.234, {})
+  check(three.ambient <= math.max(two.ambient, 0.35) + 1e-9, "a third feel plays only faintly")
+  check(math.abs(five.ambient - three.ambient) < 1e-9 and math.abs(five.impulse - three.impulse) < 1e-9, "a fourth and fifth don't add anything")
+  local solo = H.new()
+  solo:set_plasma(0.3)
+  local p = solo:mix(1.234, {})
+  check(p.ambient > 0, "the same weaker feel plays in full on its own (" .. p.ambient .. ")")
 end
 
 -- 61. A new Intiface address in Mod Settings is used right away

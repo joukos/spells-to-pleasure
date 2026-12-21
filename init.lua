@@ -106,7 +106,7 @@ local haptics_state = {
   hp_checked = -1,
   -- What every toy uses until it's changed for that toy in the [Toys] panel.
   defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
-               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1,
+               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1,
                ui = 0, idle = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
@@ -320,6 +320,7 @@ local function draw_panel(t)
       toys = toys,
       profiles = S.profiles,
       defaults = S.defaults,
+      now = t,
       status = S.client:is_ready() and ("Intiface: " .. #toys .. " toy" .. (#toys == 1 and "" or "s")) or "Intiface: not connected",
       shift = shift_down(),
       message = S.panel_msg,
@@ -570,6 +571,20 @@ local function read_game_events(t)
   S.engine:set_white_hole(S.watch.white_hole)
   S.engine:set_plasma(S.watch.plasma)
   S.engine:set_saw(S.watch.saw)
+  S.engine:set_spiral(S.watch.spiral)
+  S.engine:set_circle(S.watch.circle)
+  S.engine:set_worm(S.watch.worm)
+  if S.debug then
+    local c = S.watch.circle
+    local desc = c and c.level >= 0.1 and (c.style .. (c.inside and " (inside)" or "")) or nil
+    if desc ~= S.circle_desc then debug_log(desc and ("circle near: " .. desc) or "circle gone") end
+    S.circle_desc = desc
+    local worm_near = S.watch.worm >= 0.1
+    if worm_near ~= (S.worm_near or false) then
+      debug_log(worm_near and "worm near (%.2f)" or "worm gone", S.watch.worm)
+    end
+    S.worm_near = worm_near
+  end
   if S.debug then
     local near = S.watch.saw >= 0.1
     if near ~= (S.saw_near or false) then

@@ -17,7 +17,13 @@ local black_hole_grind -- defined below
 local plasma_sizzle -- defined below
 local white_hole_push -- defined below
 local saw_whir -- defined below
+local worm_rumble -- defined below
+local spiral_hum -- defined below
+local circle_feel -- defined below
 local air_alarm -- defined below
+
+-- How much of each continuous feel plays, strongest first (see Engine:mix).
+M.LAYERS = { 1, 1, 0.35 }
 
 function M.new()
   return setmetatable({
@@ -110,64 +116,37 @@ function Engine:mix(now, gains, only, toy)
     end
   end
   if only then return out end
-  if self.liquid then
-    local g = gain_of(gains, "liquids")
-    if g > 0 then
-      local a, b = liquid_wave(self.liquid, now)
-      a, b = math.min(1, a * g), math.min(1, b * g)
-      if a > out.ambient then out.ambient = a end
-      if b > out.impulse then out.impulse = b end
-    end
+
+  -- Continuous feels (liquids, holes, beams, circles...). Each gives a level
+  -- per motor; only the strongest two play in full and a third faintly, so a
+  -- busy screen doesn't turn into a blur of five patterns at once.
+  local parts = {}
+  local function add(effect, a, b)
+    local g = gain_of(gains, effect)
+    if g <= 0 then return end
+    a, b = math.min(1, (a or 0) * g), math.min(1, (b or 0) * g)
+    if a > 0 or b > 0 then parts[#parts + 1] = { a, b, math.max(a, b) } end
   end
-  if (self.black_hole or 0) > 0 then
-    local g = gain_of(gains, "quakes")
-    if g > 0 then
-      local a, b = black_hole_grind(self.black_hole, now)
-      a, b = math.min(1, a * g), math.min(1, b * g)
-      if a > out.ambient then out.ambient = a end
-      if b > out.impulse then out.impulse = b end
-    end
+  if self.liquid then add("liquids", liquid_wave(self.liquid, now)) end
+  if (self.black_hole or 0) > 0 then add("quakes", black_hole_grind(self.black_hole, now)) end
+  if (self.white_hole or 0) > 0 then add("quakes", white_hole_push(self.white_hole, now)) end
+  if (self.worm or 0) > 0 then add("quakes", worm_rumble(self.worm, now)) end
+  if (self.saw or 0) > 0 then add("shots", saw_whir(self.saw, now)) end
+  if (self.spiral or 0) > 0 then add("shots", spiral_hum(self.spiral, now)) end
+  if self.circle and self.circle.level > 0 then
+    add("circles", circle_feel(self.circle.style, self.circle.level, self.circle.inside, now))
   end
-  if (self.white_hole or 0) > 0 then
-    local g = gain_of(gains, "quakes")
-    if g > 0 then
-      local a, b = white_hole_push(self.white_hole, now)
-      a, b = math.min(1, a * g), math.min(1, b * g)
-      if a > out.ambient then out.ambient = a end
-      if b > out.impulse then out.impulse = b end
-    end
-  end
-  if (self.saw or 0) > 0 then
-    local g = gain_of(gains, "shots")
-    if g > 0 then
-      local a, b = saw_whir(self.saw, now)
-      a, b = math.min(1, a * g), math.min(1, b * g)
-      if a > out.ambient then out.ambient = a end
-      if b > out.impulse then out.impulse = b end
-    end
-  end
-  if self.air and self.air < M.AIR_WARN then
-    local g = gain_of(gains, "heartbeat")
-    if g > 0 then
-      local a, b = air_alarm(self.air, self.air_phase or 0)
-      a, b = math.min(1, a * g), math.min(1, b * g)
-      if a > out.ambient then out.ambient = a end
-      if b > out.impulse then out.impulse = b end
-    end
-  end
-  if (self.plasma or 0) > 0 then
-    local g = gain_of(gains, "electric")
-    if g > 0 then
-      local a, b = plasma_sizzle(self.plasma, now)
-      a, b = math.min(1, a * g), math.min(1, b * g)
-      if a > out.ambient then out.ambient = a end
-      if b > out.impulse then out.impulse = b end
-    end
-  end
-  local zap = math.min(1, gain_of(gains, "electric") * zap_level(self.zap_share, now))
-  if zap > out.ambient then out.ambient = zap end
-  if self.zap_share and self.zap_share > 0.8 and zap * 0.5 > out.impulse then
-    out.impulse = zap * 0.5
+  if self.air and self.air < M.AIR_WARN then add("heartbeat", air_alarm(self.air, self.air_phase or 0)) end
+  if (self.plasma or 0) > 0 then add("electric", plasma_sizzle(self.plasma, now)) end
+  local z = zap_level(self.zap_share, now)
+  if z > 0 then add("electric", z, (self.zap_share and self.zap_share > 0.8) and z * 0.5 or 0) end
+
+  table.sort(parts, function(x, y) return x[3] > y[3] end)
+  for i, part in ipairs(parts) do
+    local w = M.LAYERS[i] or 0
+    if w <= 0 then break end
+    if part[1] * w > out.ambient then out.ambient = part[1] * w end
+    if part[2] * w > out.impulse then out.impulse = part[2] * w end
   end
   return out
 end
@@ -189,6 +168,9 @@ function Engine:clear()
   self.white_hole = 0
   self.plasma = 0
   self.saw = 0
+  self.worm = 0
+  self.spiral = 0
+  self.circle = nil
   self.air = nil
 end
 
@@ -440,6 +422,116 @@ saw_whir = function(level, now)
   local r = (math.sin(step * 91.345) * 47453.5453) % 1
   local b = l * (0.25 + 0.35 * r)
   return a, b
+end
+
+-- The nearest worm, 0..1 by its size and distance. A formidable, deep
+-- rumble: the steady motor rolls in slow heaves (about 1.3 a second) and
+-- the hits motor grinds rough and low underneath, like earth being chewed.
+function Engine:set_worm(level)
+  self.worm = level or 0
+end
+
+worm_rumble = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local heave = 0.5 + 0.5 * math.sin(now * 2 * math.pi * 1.3)
+  local a = level * (0.55 + 0.45 * heave)
+  local step = math.floor(now * 8)
+  local r = (math.sin(step * 17.719) * 31718.927) % 1
+  local b = level * (0.35 + 0.4 * r) * (0.6 + 0.4 * heave)
+  return a, b
+end
+
+-- The nearest Spiral Shot, 0..1. A low, smooth hum on the steady motor that
+-- swirls slightly (about 3 times a second), nothing on the hits motor.
+function Engine:set_spiral(level)
+  self.spiral = level or 0
+end
+
+spiral_hum = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local swirl = math.sin(now * 2 * math.pi * 3)
+  return level * (0.45 + 0.08 * swirl), 0
+end
+
+-- The nearest Circle spell: { style = name, level = 0..1, inside = bool }.
+-- Each circle has its own feel, kept gentle: at most about half strength,
+-- a little more while Minä stands inside it.
+function Engine:set_circle(circle)
+  self.circle = circle
+end
+
+local function noise(step, seed)
+  return (math.sin(step * seed) * 43758.5453) % 1
+end
+
+local function wave(now, hz) return 0.5 + 0.5 * math.sin(now * 2 * math.pi * hz) end
+
+M.CIRCLE_STYLES = {
+  -- Fervour: hard, eager throbs, four a second
+  fervour = function(now)
+    local p = (now * 4) % 1
+    local throb = p < 0.3 and math.sin(math.pi * p / 0.3) or 0
+    return 0.3 + 0.5 * throb, 0.7 * throb
+  end,
+  -- Buoyancy: a slow floating swell, rising and sinking
+  buoyancy = function(now)
+    return 0.25 + 0.6 * wave(now, 0.7), 0
+  end,
+  -- Shielding: a firm, even hum that breathes slowly, with a faint shimmer
+  shielding = function(now)
+    return 0.6 + 0.15 * wave(now, 1), 0.15 + 0.1 * noise(math.floor(now * 20), 12.9898)
+  end,
+  -- Stillness: almost nothing, then a small, cold tick now and then
+  stillness = function(now)
+    local p = (now * 1.6) % 1
+    local tick = (p < 0.06) and 1 or 0
+    return 0.12, 0.8 * tick
+  end,
+  -- Transmogrification: two waves at different speeds, beating against each other
+  transmogrify = function(now)
+    return 0.2 + 0.6 * wave(now, 2.1), 0.2 + 0.5 * wave(now, 2.9)
+  end,
+  -- Unstable Metamorphosis: jumpy, random levels five times a second
+  chaos = function(now)
+    local step = math.floor(now * 5)
+    return 0.15 + 0.7 * noise(step, 78.233), 0.6 * noise(step, 39.425)
+  end,
+  -- Vigour: a warm, slow tide on the steady motor
+  vigour = function(now)
+    local p = (now * 0.9) % 1
+    return 0.25 + 0.6 * math.sin(math.pi * p) ^ 2, 0
+  end,
+  -- Displacement: a flicker hopping between the motors
+  displacement = function(now)
+    local on = math.floor(now * 7) % 2 == 0
+    return on and 0.7 or 0.05, on and 0.05 or 0.7
+  end,
+  -- Thunder: a buzz with random crackles
+  thunder = function(now)
+    local step = math.floor(now * 14)
+    local c = noise(step, 91.345)
+    return 0.4 + 0.2 * noise(step, 12.9898), (c < 0.35) and (0.5 + 0.5 * c) or 0
+  end,
+  -- Charm: a playful bounce, a soft tap on one motor then the other
+  charm = function(now)
+    local p = (now * 2) % 1
+    local tap = function(q) return (q >= 0 and q < 0.15) and math.sin(math.pi * q / 0.15) or 0 end
+    return 0.15 + 0.6 * tap(p), 0.6 * tap(p - 0.25)
+  end,
+  -- Telepathy: slow, dreamy waves, the motors half a beat apart
+  telepathy = function(now)
+    return 0.15 + 0.55 * wave(now, 0.5), 0.15 + 0.55 * wave(now + 1, 0.5)
+  end,
+}
+M.CIRCLE_MAX = 0.5    -- standing at the edge: about half strength at most
+M.CIRCLE_INSIDE = 0.6 -- inside: a little more
+
+circle_feel = function(style, level, inside, now)
+  local fn = M.CIRCLE_STYLES[style]
+  if not fn or level <= 0 then return 0, 0 end
+  local a, b = fn(now)
+  local cap = inside and M.CIRCLE_INSIDE or M.CIRCLE_MAX
+  return math.min(1, a) * level * cap, math.min(1, b) * level * cap
 end
 
 -- Air left in Minä's lungs, 0..1 (nil = full or unknown). Below AIR_WARN it

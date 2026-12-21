@@ -15,6 +15,10 @@
 --    stronger the closer the player is to the beam itself.
 --  * Sawblades: the disc spells (Disc, Giga and Omega disc projectile),
 --    yours or not, stronger the bigger and closer they are.
+--  * Spiral Shot: a low hum while one is close.
+--  * Circle spells (Circle of Fervour, Buoyancy, Shielding...): each its own
+--    gentle feel as Minä gets close, a little stronger inside the circle.
+--  * Worms: a deep rumble near one, by its size (WormComponent hitbox_radius).
 --  * Electrocution build-up: the held wand's ElectricChargeComponent
 --    charge / charge_time_frames (the Electric Charge spell in water).
 --
@@ -40,6 +44,12 @@ function M.new()
     plasma = 0,        -- nearest emitting plasma beam, 0..1
     saws = {},         -- entity id -> info for sawblades
     saw = 0,           -- nearest sawblade, 0..1
+    spirals = {},      -- entity id -> info for Spiral Shots
+    spiral = 0,        -- nearest Spiral Shot, 0..1
+    circles = {},      -- entity id -> info for Circle spells
+    circle = nil,      -- strongest circle: { style, level 0..1, inside }
+    worm_sizes = {},   -- worm entity id -> size 0..1
+    worm = 0,          -- nearest worm, 0..1
     report_files = false, -- report each new projectile file once (for the log)
     seen_files = {},
     black_hole = 0,    -- strongest black hole on screen, 0..1
@@ -125,6 +135,12 @@ local function inspect(id, player)
                    laser = laser, laser_entity = laser_entity }
     local name = file:match("([^/]*)%.xml$") or ""
     info.saw = M.SAW_FILES[name]
+    info.spiral = M.SPIRAL_FILES[name]
+    info.circle = M.CIRCLE_FILES[name]
+    if info.circle then
+      local area = EntityGetFirstComponentIncludingDisabled(id, "GameAreaEffectComponent")
+      info.circle_radius = (area and tonumber(get2(area, "radius"))) or 28
+    end
     -- tentacles (the Tentacle spells, and the ones an Eldritch Portal sends
     -- out), not the portal itself
     info.tentacle = name:find("tentacle", 1, true) ~= nil and not name:find("portal", 1, true)
@@ -179,8 +195,8 @@ end
 --   { type = "tentacle", distance = px, by_player = bool }  a new tentacle
 --   { type = "new_file", file = path }     with report_files on: a kind of
 --                                          projectile not seen before
--- and keeps self.black_hole, self.white_hole, self.plasma and self.saw (0..1)
--- up to date.
+-- and keeps self.black_hole, self.white_hole, self.plasma, self.saw,
+-- self.spiral, self.worm (0..1) and self.circle up to date.
 function Watch:update(now, player)
   local events = {}
   local bx, by, bw, bh = GameGetCameraBounds()
@@ -228,6 +244,8 @@ function Watch:update(now, player)
     if info and info.black_hole then self.holes[id] = info end
     if info and info.laser then self.lasers[id] = info end
     if info and info.saw then self.saws[id] = info end
+    if info and info.spiral then self.spirals[id] = info end
+    if info and info.circle then self.circles[id] = info end
   end
 
   -- Projectiles every call; everything else (explosive props) less often.
@@ -312,12 +330,62 @@ function Watch:update(now, player)
     end
   end
 
+  -- Spiral Shots: the nearest one.
+  self.spiral = 0
+  for id, info in pairs(self.spirals) do
+    if EntityGetIsAlive(id) then
+      local x, y = EntityGetTransform(id)
+      local d = math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+      if d < M.SPIRAL_CUTOFF then
+        local level = info.spiral / (1 + (d / M.SPIRAL_REACH) ^ 2)
+        if level > self.spiral then self.spiral = level end
+      end
+    else
+      self.spirals[id] = nil
+    end
+  end
+
+  -- Circle spells: the strongest one. Full level from its edge inwards,
+  -- fading outside it.
+  self.circle = nil
+  for id, info in pairs(self.circles) do
+    if EntityGetIsAlive(id) then
+      local x, y = EntityGetTransform(id)
+      local level, inside = M.circle_level(info.circle_radius, math.sqrt((x - px) ^ 2 + (y - py) ^ 2))
+      local best = self.circle
+      if level > 0 and (not best or level > best.level or (level == best.level and inside and not best.inside)) then
+        self.circle = { style = info.circle, level = level, inside = inside }
+      end
+    else
+      self.circles[id] = nil
+    end
+  end
+
+  -- Worms: the nearest, by size. Looked up by their "worm" tag every time,
+  -- since they move fast and come from underground.
+  self.worm = 0
+  for _, id in ipairs(EntityGetInRadiusWithTag(px, py, M.WORM_CUTOFF, "worm") or {}) do
+    local size = self.worm_sizes[id]
+    if size == nil then
+      local wc = EntityGetFirstComponentIncludingDisabled(id, "WormComponent")
+      local r = wc and tonumber(get2(wc, "hitbox_radius")) or 5
+      size = math.max(0.15, math.min(1, r / 9))
+      self.worm_sizes[id] = size
+    end
+    local x, y = EntityGetTransform(id)
+    local level = M.worm_level(size, math.sqrt((x - px) ^ 2 + (y - py) ^ 2))
+    if level > self.worm then self.worm = level end
+  end
+
   -- Forget entities that are gone so the cache does not grow forever.
   self.cleanup_counter = (self.cleanup_counter or 0) + 1
   if self.cleanup_counter >= 300 then
     self.cleanup_counter = 0
     for id in pairs(self.known) do
       if not self.tracked[id] and not EntityGetIsAlive(id) then self.known[id] = nil end
+    end
+    for id in pairs(self.worm_sizes) do
+      if not EntityGetIsAlive(id) then self.worm_sizes[id] = nil end
     end
   end
 
@@ -332,6 +400,47 @@ M.SAW_FILES = {
   disc_bullet_bigger = 1.0,    -- Omega disc projectile
 }
 M.SAW_CUTOFF = 240
+
+-- Spiral Shot (and its trailing parts), by file name: how strongly it hums.
+M.SPIRAL_FILES = { spiral_shot = 0.7, spiral_part = 0.4 }
+M.SPIRAL_REACH = 50
+M.SPIRAL_CUTOFF = 220
+
+-- The Circle spells, by projectile file name, and the feel each one has
+-- (haptics.lua CIRCLE_STYLES).
+M.CIRCLE_FILES = {
+  berserk_field = "fervour",              -- Circle of Fervour
+  levitation_field = "buoyancy",          -- Circle of Buoyancy
+  shield_field = "shielding",             -- Circle of Shielding
+  freeze_field = "stillness",             -- Circle of Stillness
+  polymorph_field = "transmogrify",       -- Circle of Transmogrification
+  chaos_polymorph_field = "chaos",        -- Circle of Unstable Metamorphosis
+  regeneration_field = "vigour",          -- Circle of Vigour
+  regeneration_field_long = "vigour",
+  teleportation_field = "displacement",   -- Circle of Displacement
+  electrocution_field = "thunder",        -- Circle of Thunder
+  charm_field = "charm",                  -- Circle of charm
+  telepathy_field = "telepathy",          -- Circle of telepathy
+}
+M.CIRCLE_FADE = 40     -- outside the circle its feel halves this far from the edge
+M.CIRCLE_CUTOFF = 180  -- and stops this far from it
+
+-- How strongly a circle of `radius` is felt `d` px from its middle, 0..1,
+-- and whether that's inside it.
+function M.circle_level(radius, d)
+  if d <= radius then return 1, true end
+  local out = d - radius
+  if out > M.CIRCLE_CUTOFF then return 0, false end
+  return 1 / (1 + (out / M.CIRCLE_FADE) ^ 2), false
+end
+
+-- Worms: felt from this far (pixels), more for bigger worms.
+M.WORM_CUTOFF = 400
+function M.worm_level(size, d)
+  if d > M.WORM_CUTOFF then return 0 end
+  local reach = 80 + 100 * size
+  return (0.15 + 0.85 * size) / (1 + (d / reach) ^ 2)
+end
 
 -- How strongly a sawblade of `size` is felt `d` pixels away, 0..1. Its pull
 -- halves at 60 to 90 px, depending on its size; the size then sets how hard
