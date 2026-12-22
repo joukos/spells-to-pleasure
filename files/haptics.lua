@@ -21,6 +21,8 @@ local worm_rumble -- defined below
 local spiral_hum -- defined below
 local circle_feel -- defined below
 local air_alarm -- defined below
+local sea_surge -- defined below
+local rain_patter -- defined below
 
 -- Low-end boost: a level above zero is lifted to start from `lift`
 -- (0..1); 0 stays 0 and 1 stays 1. Levels under 1% count as silence.
@@ -143,6 +145,8 @@ function Engine:mix(now, gains, only, toy)
   if self.circle and self.circle.level > 0 then
     add("circles", circle_feel(self.circle.style, self.circle.level, self.circle.inside, now))
   end
+  if (self.sea or 0) > 0 then add("liquids", sea_surge(self.sea, now)) end
+  if self.rain and self.rain.level > 0 then add("liquids", rain_patter(self.rain.level, self.rain.thunder, now)) end
   if self.air and self.air < M.AIR_WARN then add("heartbeat", air_alarm(self.air, self.air_phase or 0)) end
   if (self.plasma or 0) > 0 then add("electric", plasma_sizzle(self.plasma, now)) end
   local z = zap_level(self.zap_share, now)
@@ -176,6 +180,8 @@ function Engine:clear()
   self.plasma = 0
   self.saw = 0
   self.worm = 0
+  self.sea = 0
+  self.rain = nil
   self.spiral = 0
   self.circle = nil
   self.air = nil
@@ -554,7 +560,41 @@ M.CIRCLE_STYLES = {
   telepathy = function(now)
     return 0.15 + 0.55 * wave(now, 0.5), 0.15 + 0.55 * wave(now + 1, 0.5)
   end,
+
+  -- The other fields:
+  -- Powder Vacuum Field: a gritty, sandy rasp, grains rattling fast
+  slurp_powder = function(now)
+    local step = math.floor(now * 24)
+    return 0.35 + 0.3 * noise(step, 12.9898), 0.15 + 0.45 * noise(step, 63.7264)
+  end,
+  -- Liquid Vacuum Field: gurgling, a wobble with bubbles popping now and then
+  slurp_liquid = function(now)
+    local step = math.floor(now * 6)
+    local pop = noise(step, 27.1131) < 0.4 and ((now * 6) % 1 < 0.35) and 1 or 0
+    return 0.3 + 0.35 * wave(now, 3.3) * wave(now, 0.8), 0.6 * pop
+  end,
+  -- Vacuum Field: a deep pull drawn in again and again, each draw rising
+  -- then letting go, the hits motor tugging at the peak
+  vacuum = function(now)
+    local p = (now * 1.4) % 1
+    local draw = p < 0.8 and (p / 0.8) ^ 1.5 or 0.2
+    return 0.25 + 0.75 * draw, p > 0.6 and p < 0.8 and 0.7 or 0
+  end,
+  -- Projectile Gravity Field: a heavy, slow orbit, swinging from one motor
+  -- to the other
+  gravity = function(now)
+    return 0.3 + 0.5 * wave(now, 0.6), 0.1 + 0.5 * wave(now + 0.83, 0.6)
+  end,
+  -- Projectile Transmutation Field: soft, woolly bounces
+  fluff = function(now)
+    local p = (now * 1.5) % 1
+    local bounce = p < 0.4 and math.sin(math.pi * p / 0.4) or 0
+    return 0.15 + 0.45 * bounce, 0.25 * bounce * bounce
+  end,
 }
+-- Fields that do more than a Circle can play harder: the Vacuum Field pulls
+-- Minä in. { at the edge, inside }
+M.CIRCLE_CAPS = { vacuum = { 0.55, 0.85 } }
 M.CIRCLE_MAX = 0.5    -- standing at the edge: about half strength at most
 M.CIRCLE_INSIDE = 0.6 -- inside: a little more
 
@@ -562,8 +602,44 @@ circle_feel = function(style, level, inside, now)
   local fn = M.CIRCLE_STYLES[style]
   if not fn or level <= 0 then return 0, 0 end
   local a, b = fn(now)
-  local cap = inside and M.CIRCLE_INSIDE or M.CIRCLE_MAX
+  local caps = M.CIRCLE_CAPS[style]
+  local cap = inside and (caps and caps[2] or M.CIRCLE_INSIDE) or (caps and caps[1] or M.CIRCLE_MAX)
   return math.min(1, a) * level * cap, math.min(1, b) * level * cap
+end
+
+-- A Sea spell filling up nearby, 0..1: a heavy swell rolling about every
+-- two seconds, churning underneath.
+function Engine:set_sea(level)
+  self.sea = level or 0
+end
+
+sea_surge = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local swell = wave(now, 0.45)
+  local step = math.floor(now * 10)
+  local churn = noise(step, 45.164)
+  return level * (0.4 + 0.5 * swell), level * (0.15 + 0.3 * churn) * (0.5 + 0.5 * swell)
+end
+
+-- Standing under a rain cloud: { level = 0..1, thunder = bool }. Light,
+-- random drops on the hits motor over a faint wash; a thundercloud adds a
+-- low rumble that rolls in now and then.
+function Engine:set_rain(rain)
+  self.rain = rain
+end
+
+rain_patter = function(level, thunder, now)
+  local step = math.floor(now * 18)
+  local drop = noise(step, 12.345) < 0.45 and ((now * 18) % 1 < 0.5) and (0.3 + 0.4 * noise(step, 7.77)) or 0
+  local a = 0.12
+  if thunder then
+    local roll = math.floor(now / 2.5)
+    if noise(roll, 3.1415) < 0.5 then
+      local p = (now / 2.5) % 1
+      if p < 0.5 then a = a + 0.5 * math.sin(math.pi * p / 0.5) end
+    end
+  end
+  return level * a, level * drop
 end
 
 -- Air left in Minä's lungs, 0..1 (nil = full or unknown). Below AIR_WARN it

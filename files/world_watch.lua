@@ -46,8 +46,12 @@ function M.new()
     saw = 0,           -- nearest sawblade, 0..1
     spirals = {},      -- entity id -> info for Spiral Shots
     spiral = 0,        -- nearest Spiral Shot, 0..1
-    circles = {},      -- entity id -> info for Circle spells
+    circles = {},      -- entity id -> info for Circle spells and the other fields
     circle = nil,      -- strongest circle: { style, level 0..1, inside }
+    seas = {},         -- entity id -> info for the Sea spells
+    sea = 0,           -- nearest rising sea, 0..1
+    clouds = {},       -- entity id -> info for the rain clouds
+    rain = nil,        -- strongest rain: { level 0..1, thunder = bool }
     worm_sizes = {},   -- worm entity id -> size 0..1
     worm_rains = {},   -- entity id -> info for Matosade (worm rain) spells
     worm = 0,          -- nearest worm, 0..1
@@ -124,6 +128,12 @@ end
 -- Look at an entity once and remember what it is.
 local function inspect(id, player)
   local file = filename(id)
+  local base = file:match("([^/]*)%.xml$") or ""
+  -- The Sea spells have no ProjectileComponent: just a spawner that fills
+  -- an area below with the material.
+  if M.SEA_FILES[base] and file:find("projectiles/", 1, true) then
+    return { kind = "sea", file = file }
+  end
   local hole_radius, hole_kind = hole_of(id, file)
   local laser, laser_entity = laser_emitter(id)
   local proj = EntityGetFirstComponentIncludingDisabled(id, "ProjectileComponent")
@@ -142,13 +152,17 @@ local function inspect(id, player)
     info.circle = M.CIRCLE_FILES[name]
     if info.circle then
       local area = EntityGetFirstComponentIncludingDisabled(id, "GameAreaEffectComponent")
-      info.circle_radius = (area and tonumber(get2(area, "radius"))) or 28
+      info.circle_radius = M.FIELD_RADIUS[name] or (area and tonumber(get2(area, "radius"))) or 28
     end
+    info.cloud = M.CLOUD_FILES[name]
     -- tentacles (the Tentacle spells, and the ones an Eldritch Portal sends
     -- out), not the portal itself
     info.tentacle = name:find("tentacle", 1, true) ~= nil and not name:find("portal", 1, true)
     info.lightning = EntityGetFirstComponentIncludingDisabled(id, "LightningComponent") ~= nil
       or name:find("lightning", 1, true) ~= nil or name:find("thunder", 1, true) ~= nil
+    -- (the Thunder fields and thunderclouds hum or rain; their bolts are
+    -- separate projectiles)
+    if info.circle or info.cloud then info.lightning = false end
     if get2(proj, "on_death_explode") then
       info.shake = tonumber(get_obj2(proj, "config_explosion", "camera_shake")) or 0
       info.radius = tonumber(get_obj2(proj, "config_explosion", "explosion_radius")) or 0
@@ -254,6 +268,11 @@ function Watch:update(now, player)
     if info and info.spiral then self.spirals[id] = info end
     if info and info.worm_source then self.worm_rains[id] = info end
     if info and info.circle then self.circles[id] = info end
+    if info and info.kind == "sea" and not self.seas[id] then
+      info.born = now
+      self.seas[id] = info
+    end
+    if info and info.cloud then self.clouds[id] = info end
   end
 
   -- Projectiles every call; everything else (explosive props) less often.
@@ -369,6 +388,32 @@ function Watch:update(now, player)
     end
   end
 
+  -- The Sea spells: the nearest, rising as it fills.
+  self.sea = 0
+  for id, info in pairs(self.seas) do
+    if EntityGetIsAlive(id) then
+      local x, y = EntityGetTransform(id)
+      local level = M.sea_level(px - x, py - y, now - (info.born or now))
+      if level > self.sea then self.sea = level end
+    else
+      self.seas[id] = nil
+    end
+  end
+
+  -- Rain clouds: the one Minä stands under.
+  self.rain = nil
+  for id, info in pairs(self.clouds) do
+    if EntityGetIsAlive(id) then
+      local x, y = EntityGetTransform(id)
+      local level = M.rain_level(px - x, py - y)
+      if level > 0 and (not self.rain or level > self.rain.level) then
+        self.rain = { level = level, thunder = info.cloud == "thunder" }
+      end
+    else
+      self.clouds[id] = nil
+    end
+  end
+
   -- Worms: the nearest, by size. Looked up by their "worm" tag every time,
   -- since they move fast and come from underground.
   self.worm = 0
@@ -441,6 +486,20 @@ M.CIRCLE_FILES = {
   charm_field = "charm",                  -- Circle of charm
   telepathy_field = "telepathy",          -- Circle of telepathy
 }
+-- Fields that aren't Circles but feel like them (same column, same budget).
+for name, style in pairs({
+  vacuum_powder = "slurp_powder",          -- Powder Vacuum Field
+  vacuum_liquid = "slurp_liquid",          -- Liquid Vacuum Field
+  vacuum_entities = "vacuum",              -- Vacuum Field (pulls Minä in too)
+  projectile_gravity_field = "gravity",    -- Projectile Gravity Field
+  projectile_thunder_field = "thunder",    -- Projectile Thunder Field
+  projectile_transmutation_field = "fluff", -- Projectile Transmutation Field
+}) do M.CIRCLE_FILES[name] = style end
+-- Their reach, from their scripts (they have no area component to read).
+M.FIELD_RADIUS = {
+  vacuum_powder = 64, vacuum_liquid = 64, vacuum_entities = 64,
+  projectile_gravity_field = 96, projectile_thunder_field = 48, projectile_transmutation_field = 48,
+}
 M.CIRCLE_FADE = 40     -- outside the circle its feel halves this far from the edge
 M.CIRCLE_CUTOFF = 180  -- and stops this far from it
 
@@ -451,6 +510,40 @@ function M.circle_level(radius, d)
   local out = d - radius
   if out > M.CIRCLE_CUTOFF then return 0, false end
   return 1 / (1 + (out / M.CIRCLE_FADE) ^ 2), false
+end
+
+-- The Sea spells, by file name. Each fills a 300 x 256 px area whose middle
+-- is 158 px below where it was cast, over about 5 seconds.
+M.SEA_FILES = {
+  sea_water = true, sea_lava = true, sea_oil = true, sea_acid = true, sea_acid_gas = true,
+  sea_alcohol = true, sea_swamp = true, sea_mimic = true,
+}
+M.SEA_HALF_W, M.SEA_HALF_H, M.SEA_DROP = 150, 128, 158
+M.SEA_REACH = 120   -- outside the area its feel halves this far away
+M.SEA_CUTOFF = 400
+-- How strongly a sea is felt with Minä at (dx, dy) from where it was cast,
+-- `age` seconds after: half at first, swelling to full over 3 seconds.
+function M.sea_level(dx, dy, age)
+  local ox = math.max(0, math.abs(dx) - M.SEA_HALF_W)
+  local oy = math.max(0, math.abs(dy - M.SEA_DROP) - M.SEA_HALF_H)
+  local d = math.sqrt(ox * ox + oy * oy)
+  if d > M.SEA_CUTOFF then return 0 end
+  local swell = 0.5 + 0.5 * math.min(1, math.max(0, age) / 3)
+  return swell / (1 + (d / M.SEA_REACH) ^ 2)
+end
+
+-- The rain clouds, by file name ("thunder" for the thundercloud).
+M.CLOUD_FILES = {
+  cloud_water = true, cloud_oil = true, cloud_blood = true, cloud_acid = true, cloud_thunder = "thunder",
+}
+M.RAIN_HALF_W = 24   -- about how wide the rain falls
+M.RAIN_DEPTH = 220   -- and how far down
+-- How much of a cloud's rain falls on Minä at (dx, dy) from it, 0..1.
+function M.rain_level(dx, dy)
+  if dy < -10 or dy > M.RAIN_DEPTH then return 0 end
+  local out = math.max(0, math.abs(dx) - M.RAIN_HALF_W)
+  if out > 80 then return 0 end
+  return 1 / (1 + (out / 20) ^ 2)
 end
 
 -- Chain Bolt: each new bolt and each jump's little blast is a zap.
