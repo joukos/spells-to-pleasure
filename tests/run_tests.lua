@@ -2527,6 +2527,169 @@ do
   frame(60)
 end
 
+-- 69. Vacuum and projectile fields, the Sea spells and rain clouds
+do
+  local id = 880
+  local function spawn(file, x, y, frames, tags, projectile)
+    id = id + 1
+    if projectile ~= false then world.projectiles[id] = { damage = 0, radius = 0 } end
+    world.filenames[id] = "data/entities/projectiles/deck/" .. file .. ".xml"
+    local start = #server.sent
+    place(id, x, y, tags or { projectile = true })
+    frame(frames or 90)
+    local a, b, as = 0, 0, {}
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar); as[#as + 1] = sc.Scalar else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    world.entities[id].alive = false
+    frame(30)
+    return a, b, as
+  end
+  local fields = { "vacuum_powder", "vacuum_liquid", "vacuum_entities", "projectile_gravity_field",
+                   "projectile_thunder_field", "projectile_transmutation_field" }
+  local seen, distinct = {}, true
+  for _, f in ipairs(fields) do
+    local a, b, as = spawn(f, 10, 0, 120)
+    local jitter = 0
+    for i = 2, #as do jitter = jitter + math.abs(as[i] - as[i - 1]) end
+    local key = string.format("%.2f/%.2f/%.1f", a, b, jitter)
+    check(a > 0.05, f .. " is felt up close (" .. key .. ")")
+    if seen[key] then distinct = false end
+    seen[key] = f
+  end
+  check(distinct, "the fields don't all feel the same")
+  local far = spawn("vacuum_entities", 400, 0)
+  check(far == 0, "nothing far from a field")
+  local pull = spawn("vacuum_entities", 10, 0)
+  local circle = spawn("shield_field", 10, 0)
+  check(pull > circle, "the Vacuum Field, which pulls Minä in, plays harder than a Circle (" .. pull .. " vs " .. circle .. ")")
+  check(pull <= 0.9, "but not at full blast (" .. pull .. ")")
+  -- a Projectile Thunder Field cast by someone else hums; it isn't a lightning strike
+  settings["spells_to_pleasure.debug_log"] = true
+  clock = clock + 1.1
+  frame(2)
+  local lines = {}
+  local saved_print = print
+  print = function(line) lines[#lines + 1] = tostring(line) end
+  spawn("projectile_thunder_field", 10, 0, 30)
+  spawn("lightning", 10, 0, 30)
+  print = saved_print
+  local logged = table.concat(lines, "\n")
+  local strikes = 0
+  for _ in logged:gmatch("lightning by another") do strikes = strikes + 1 end
+  check(strikes == 1, "a thunder field isn't taken for a lightning bolt, a real bolt is (" .. strikes .. ")")
+  settings["spells_to_pleasure.debug_log"] = false
+  clock = clock + 1.1
+  frame(2)
+
+  -- the Sea spells: no projectile component, felt as it fills up nearby
+  local sa, sb, sas = spawn("sea_lava", 0, -100, 200, { projectile_player = true }, false)
+  check(sa > 0.2 and sb > 0, "a sea filling up below is felt (" .. sa .. ", " .. sb .. ")")
+  local early, late = 0, 0
+  for i, v in ipairs(sas) do
+    if i <= #sas / 3 then early = math.max(early, v) elseif i > #sas * 2 / 3 then late = math.max(late, v) end
+  end
+  check(late > early, "and it swells as it fills (" .. early .. " -> " .. late .. ")")
+  local sfar = spawn("sea_water", 1200, -100, 60, { projectile_player = true }, false)
+  check(sfar == 0, "a sea far away isn't")
+  toy_set("liquids", 0)
+  clock = clock + 1.1
+  frame(2)
+  check(spawn("sea_lava", 0, -100, 60, { projectile_player = true }, false) == 0, "seas follow the Liquids level")
+  toy_set("liquids", nil)
+  clock = clock + 1.1
+  frame(2)
+
+  -- rain clouds: drops on the hits motor when Minä stands under one
+  local ra, rb = spawn("cloud_water", 5, -80, 120)
+  check(rb > 0.1 and ra < 0.2, "rain patters on the hits motor (" .. ra .. ", " .. rb .. ")")
+  local beside = { spawn("cloud_water", 200, -80, 60) }
+  check(beside[2] == 0, "no rain off to the side")
+  local above = { spawn("cloud_water", 5, 80, 60) }
+  check(above[2] == 0, "no rain from a cloud below Minä")
+  local ta = spawn("cloud_thunder", 5, -80, 400)
+  check(ta > ra + 0.1, "a thundercloud rumbles too (" .. ta .. ")")
+end
+
+-- 70. A thrown tablet smacks, harder for more damage
+do
+  local hps = {}
+  local saved_get = ComponentGetValue2
+  ComponentGetValue2 = function(c, field)
+    if c >= 500000 and c < 600000 and field == "hp" then return hps[c - 500000] end
+    return saved_get(c, field)
+  end
+  local function throw(damage, opts)
+    opts = opts or {}
+    local enemy, tablet = 941, 940
+    place(enemy, 100, 0, { mortal = true }); world.damage_models[enemy] = true
+    hps[enemy] = 40
+    place(tablet, 0, 0, { tablet = true })
+    if opts.held then world.parents[tablet] = 1 end
+    frame(2)
+    local start = #server.sent
+    -- flies at the enemy at 4 px a frame (240 px/s)
+    for i = 1, 24 do
+      world.entities[tablet].x = math.min(96, i * 4)
+      if i == 24 and damage then
+        if opts.kill then world.entities[enemy].alive = false else hps[enemy] = hps[enemy] - damage / 25 end
+      end
+      frame(1)
+    end
+    frame(30)
+    local a, b = 0, 0
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar) else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    world.entities[tablet].alive = false
+    world.entities[enemy].alive = false
+    world.parents[tablet] = nil
+    world.damage_models[enemy] = nil
+    frame(30)
+    return a, b
+  end
+  local _, none = throw(nil)
+  check(none == 0, "a flying tablet that hurts nothing is quiet (" .. none .. ")")
+  local _, light = throw(25)
+  local _, heavy = throw(200)
+  check(light > 0.3, "a tablet hurting something smacks (" .. light .. ")")
+  check(heavy > light + 0.15, "harder for more damage (" .. light .. " -> " .. heavy .. ")")
+  local _, kill = throw(0, { kill = true })
+  check(kill > 0.3, "killing with a tablet smacks too (" .. kill .. ")")
+  local _, held = throw(200, { held = true })
+  check(held == 0, "a tablet in the inventory doesn't count")
+  -- an enemy hurt by something else with no tablet flying near it
+  hps[942] = 40
+  place(942, 300, 0, { mortal = true }); world.damage_models[942] = true
+  frame(5)
+  local start = #server.sent
+  hps[942] = 30
+  frame(20)
+  local other = 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do other = math.max(other, sc.Scalar) end
+  end
+  check(other == 0, "other damage nearby isn't a tablet hit")
+  world.entities[942].alive = false
+  world.damage_models[942] = nil
+  toy_set("kicks", 0)
+  clock = clock + 1.1
+  frame(2)
+  local _, off = throw(200)
+  check(off == 0, "follows the toy's Kicks level")
+  toy_set("kicks", nil)
+  ComponentGetValue2 = saved_get
+  frame(10)
+end
+
 -- 61. A new Intiface address in Mod Settings is used right away
 do
   local opens = server.open_calls

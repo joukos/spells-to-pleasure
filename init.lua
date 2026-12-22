@@ -588,6 +588,13 @@ local function read_game_events(t)
         S.engine:tentacle(t, 1 / (1 + (ev.distance / 220) ^ 2))
         debug_log("tentacle%s at %d px", ev.by_player and "" or " (not a shot)", ev.distance)
       end
+    elseif ev.type == "tablet_hit" then
+      -- (the physics hit and the projectile hit may land a frame apart: one smack)
+      if t - (S.last_tablet_hit or -1) >= 0.12 then
+        S.last_tablet_hit = t
+        S.engine:tablet_smack(t, ev.damage, ev.distance)
+      end
+      debug_log("tablet hit for %.0f hp%s at %d px", ev.damage, ev.kill and " (killed)" or "", ev.distance)
     elseif ev.type == "shot_shake" then
       S.engine:shot_shake(t, ev.shake, ev.distance)
       debug_log("screen-shaking shot by another, shake %.1f at %d px", ev.shake, ev.distance)
@@ -603,6 +610,8 @@ local function read_game_events(t)
   S.engine:set_spiral(S.watch.spiral)
   S.engine:set_circle(S.watch.circle)
   S.engine:set_worm(S.watch.worm)
+  S.engine:set_sea(S.watch.sea)
+  S.engine:set_rain(S.watch.rain)
   if S.debug then
     local c = S.watch.circle
     local desc = c and c.level >= 0.1 and (c.style .. (c.inside and " (inside)" or "")) or nil
@@ -613,6 +622,16 @@ local function read_game_events(t)
       debug_log(worm_near and "worm near (%.2f)" or "worm gone", S.watch.worm)
     end
     S.worm_near = worm_near
+    local sea_near = S.watch.sea >= 0.1
+    if sea_near ~= (S.sea_near or false) then
+      debug_log(sea_near and "sea rising near (%.2f)" or "sea gone", S.watch.sea)
+    end
+    S.sea_near = sea_near
+    local raining = S.watch.rain ~= nil and S.watch.rain.level >= 0.1
+    if raining ~= (S.raining or false) then
+      debug_log(raining and "under a rain cloud" or "out of the rain")
+    end
+    S.raining = raining
   end
   if S.debug then
     local near = S.watch.saw >= 0.1

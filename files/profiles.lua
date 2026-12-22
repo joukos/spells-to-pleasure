@@ -24,7 +24,7 @@ local DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 M.FIELDS = {
   { id = "shots",      kind = "gain",  label = "Wand shots",     icon = "shot" },
   { id = "explosions", kind = "gain",  label = "Explosions",     icon = "boom" },
-  { id = "kicks",      kind = "gain",  label = "Kicks",          icon = "kick" },
+  { id = "kicks",      kind = "gain",  label = "Kicks and thrown tablets",          icon = "kick" },
   { id = "damage",     kind = "gain",  label = "Damage taken",   icon = "hurt" },
   { id = "heartbeat",  kind = "gain",  label = "Low health heartbeat and air running out", icon = "beat" },
   { id = "electric",   kind = "gain",  label = "Electricity: charge, zap, plasma beams", icon = "zap" },
@@ -36,9 +36,9 @@ M.FIELDS = {
   -- Newer fields go last so older share codes still read (they just lack them).
   { id = "quakes",     kind = "gain",  label = "Earthquakes and big events", icon = "quake", column = 2.5 },
   { id = "landing",    kind = "gain",  label = "Landing",        icon = "land", column = 3.5 },
-  { id = "liquids",    kind = "gain",  label = "Liquids: splash and waves", icon = "liquid", column = 3.6 },
+  { id = "liquids",    kind = "gain",  label = "Liquids: splash, waves, seas and rain", icon = "liquid", column = 3.6 },
   { id = "gold",       kind = "gain",  label = "Gold pickups",   icon = "gold", column = 6.5 },
-  { id = "circles",    kind = "gain",  label = "Circle spells",  icon = "circle", column = 6.4 },
+  { id = "circles",    kind = "gain",  label = "Circle spells and other fields",  icon = "circle", column = 6.4 },
   { id = "teleport",   kind = "gain",  label = "Being teleported", icon = "teleport", column = 3.55 },
   { id = "lift",       kind = "level", label = "Low-end boost",  icon = "lift", step = 0.05, max = 0.5 },
 }
