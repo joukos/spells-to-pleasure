@@ -432,6 +432,15 @@ local function read_game_events(t)
   local lightning = take_global("spells_to_pleasure_shot_lightning") > 0
   local tentacle = take_global("spells_to_pleasure_shot_tentacle") > 0
   if take_global("spells_to_pleasure_shot_teleport") > 0 then S.last_teleport_cast = t end
+  -- A fungal shift sets this game global to the frame it happened on.
+  local fungal = GlobalsGetValue("fungal_shift_last_frame", "")
+  if S.fungal_seen == nil then
+    S.fungal_seen = fungal
+  elseif fungal ~= S.fungal_seen then
+    S.fungal_seen = fungal
+    S.engine:fungal_shift(t)
+    debug_log("fungal shift")
+  end
   local hit = take_global("spells_to_pleasure_hit")
   local explosive = take_global("spells_to_pleasure_hit_explosion") > 0
   local kick = take_global("spells_to_pleasure_kick")

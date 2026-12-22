@@ -2767,6 +2767,57 @@ do
   frame(30)
 end
 
+-- 72. Orbs hum nearby; a fungal shift sways
+do
+  local orbs = {}
+  local saved_first = EntityGetFirstComponentIncludingDisabled
+  EntityGetFirstComponentIncludingDisabled = function(e, t)
+    if t == "OrbComponent" and orbs[e] then return 990000 + e end
+    return saved_first(e, t)
+  end
+  local function peaks(frames, action)
+    local start = #server.sent
+    if action then action() end
+    frame(frames)
+    local a, b = 0, 0
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar) else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    return a, b
+  end
+  orbs[960] = true
+  local near = peaks(90, function() place(960, 30, 0, { hittable = true }) end)
+  world.entities[960].alive = false
+  frame(30)
+  orbs[961] = true
+  local far = peaks(90, function() place(961, 260, 0, { hittable = true }) end)
+  world.entities[961].alive = false
+  frame(30)
+  check(near > 0.15 and near <= 0.65, "an orb nearby hums, gently (" .. near .. ")")
+  check(far < near * 0.5, "much less from farther away (" .. far .. ")")
+  EntityGetFirstComponentIncludingDisabled = saved_first
+
+  -- fungal shift: the game sets fungal_shift_last_frame
+  local quiet = peaks(30)
+  check(quiet == 0, "nothing before the shift")
+  local a, b = peaks(120, function() globals["fungal_shift_last_frame"] = "12345" end)
+  check(a > 0.3 and b > 0.3, "a fungal shift sways through both motors (" .. a .. ", " .. b .. ")")
+  frame(200)
+  local after = peaks(30)
+  check(after == 0, "and it's over in a few seconds")
+  toy_set("quakes", 0)
+  clock = clock + 1.1
+  frame(2)
+  local off = peaks(60, function() globals["fungal_shift_last_frame"] = "22345" end)
+  check(off == 0, "follows the toy's Earthquakes level")
+  toy_set("quakes", nil)
+  frame(250)
+end
+
 -- 61. A new Intiface address in Mod Settings is used right away
 do
   local opens = server.open_calls

@@ -34,11 +34,11 @@ M.FIELDS = {
   { id = "all",        kind = "level", label = "Overall strength", step = 0.05, max = 1 },
   { id = "hits",       kind = "motor", label = "Hits on motor" },
   -- Newer fields go last so older share codes still read (they just lack them).
-  { id = "quakes",     kind = "gain",  label = "Earthquakes and big events", icon = "quake", column = 2.5 },
+  { id = "quakes",     kind = "gain",  label = "Earthquakes, fungal shifts and big events", icon = "quake", column = 2.5 },
   { id = "landing",    kind = "gain",  label = "Landing",        icon = "land", column = 3.5 },
   { id = "liquids",    kind = "gain",  label = "Liquids: splash, waves, seas and rain", icon = "liquid", column = 3.6 },
   { id = "gold",       kind = "gain",  label = "Gold pickups",   icon = "gold", column = 6.5 },
-  { id = "circles",    kind = "gain",  label = "Circle spells and other fields",  icon = "circle", column = 6.4 },
+  { id = "circles",    kind = "gain",  label = "Circle spells, other fields and orbs",  icon = "circle", column = 6.4 },
   { id = "teleport",   kind = "gain",  label = "Being teleported", icon = "teleport", column = 3.55 },
   { id = "lift",       kind = "level", label = "Low-end boost",  icon = "lift", step = 0.05, max = 0.5 },
   { id = "motion",     kind = "gain",  label = "Rotation and thrusting (toys that have them)", icon = "motion" },
