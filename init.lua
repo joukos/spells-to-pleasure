@@ -106,7 +106,7 @@ local haptics_state = {
   hp_checked = -1,
   -- What every toy uses until it's changed for that toy in the [Toys] panel.
   defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
-               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1, teleport = 1,
+               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1, teleport = 1, motion = 1,
                ui = 0, idle = 0, lift = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
@@ -114,6 +114,7 @@ local haptics_state = {
 }
 local S = haptics_state
 local smoother = nil
+local M_RISE, M_FALL = 0.08, 0.5   -- rotation / thrusting: spin up, wind down
 
 local function log(msg)
   print(msg)
@@ -135,6 +136,7 @@ local function setup()
   local json = dofile_once(MOD_PATH .. "files/json.lua")
   local pollnet_ffi = dofile_once(MOD_PATH .. "files/pollnet_ffi.lua")
   local buttplug = dofile_once(MOD_PATH .. "files/buttplug.lua")
+  S.client_mod = buttplug
   local haptics = dofile_once(MOD_PATH .. "files/haptics.lua")
   smoother = dofile_once(MOD_PATH .. "files/smoother.lua")
   S.profiles_mod = dofile_once(MOD_PATH .. "files/profiles.lua")
@@ -320,7 +322,9 @@ local function draw_panel(t)
   if S.panel_open then
     local toys = {}
     for _, dev in ipairs(S.client:toys()) do
-      toys[#toys + 1] = { key = dev.key, motors = #dev.vibrators, live = S.client:sent_levels(dev) }
+      local moves = {}
+      for _, m in ipairs(dev.motions or {}) do moves[#moves + 1] = S.client_mod.MOTION_TYPES[m.type] end
+      toys[#toys + 1] = { key = dev.key, motors = #dev.vibrators, moves = moves, live = S.client:sent_levels(dev) }
     end
     if S.panel_msg and t > (S.panel_msg_until or 0) then S.panel_msg = nil end
     local close = S.panel.draw(gui, {
@@ -787,6 +791,16 @@ local function tick()
     if p.hits == 1 then steady, hits = hits, steady end
     S.client:set_device_level(dev.index, 1, steady)
     S.client:set_device_level(dev.index, 2, hits)
+
+    -- Rotation and thrusting follow whichever motor is busier, spinning up
+    -- quickly and winding down over about half a second (moving parts don't
+    -- like sudden jerks either way), scaled by the toy's own level.
+    if dev.motions and #dev.motions > 0 then
+      sm.motion = sm.motion or smoother.new()
+      if silent then sm.motion.value = 0 end
+      local want = silent and 0 or math.min(1, math.max(steady, hits) * (p.motion or 1))
+      S.client:set_device_motion(dev.index, smoother.step(sm.motion, want, dt, M_RISE, M_FALL))
+    end
   end
 
   S.client:update(t)

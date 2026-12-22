@@ -16,10 +16,10 @@ Xbox-compatible controllers on Windows. It runs on Windows and on Linux
 through Proton.
 
 > **Beta.** Tested on Windows. Linux through Proton should work but hasn't
-> been tested yet. The patterns are made for vibration motors: a toy's
-> other features, such as thrusting, rotating or heating, aren't used, and
-> a device with no vibration motor at all doesn't show up. Reports are very
-> welcome: see [Reporting problems](#reporting-problems).
+> been tested yet. The patterns are made for vibration motors. Toys that
+> rotate or thrust do that too, following the vibration; other features,
+> such as heating, sensors or strokers that move to a position, aren't used.
+> Reports are very welcome: see [Reporting problems](#reporting-problems).
 
 Wherever the game has its own number for something (how hard an explosion
 shakes the screen, how charged your wand is, how far you fell), the mod uses
@@ -113,6 +113,10 @@ event (hover an icon to see its name):
   It helps gamepads and other motors that barely move when run softly.
   Silence stays silent. If everything feels weak, first check **Maximum
   intensity** in Mod Settings (60% by default).
+- The last column is **rotation and thrusting**, for toys that have them:
+  they follow whichever vibration motor is busier, spinning up quickly and
+  winding down over about half a second. 0 keeps the toy still while it
+  vibrates. The line under a toy's name says if it rotates or thrusts.
 - **[Mute]**: silences only that toy until you click it again or restart
   the game. **Home** mutes every toy.
 - **[Test]**: buzzes only that toy, so you can tell the rows apart.

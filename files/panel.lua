@@ -184,6 +184,8 @@ local function describe(f, v, own)
   local how
   if f.kind == "gain" then
     how = "100% = normal strength, 200% = double."
+  elseif f.id == "motion" then
+    how = "How hard a toy that rotates or thrusts moves: it follows whichever\nvibration motor is busier. Does nothing on toys without it.\n100% = as strong as the vibration."
   elseif f.id == "lift" then
     how = "Anything that plays starts from this level instead of from zero.\nFor weak motors (gamepads) that barely move when run softly.\nSilence stays silent."
   else
@@ -240,9 +242,9 @@ local function cell(gui, ctx, key, f, x, y)
   return true
 end
 
-local COL0, PITCH = 124, 21
+local COL0, PITCH = 124, 20
 local ROW_H = 22
-M.WIDTH = 628
+M.WIDTH = 632
 
 function M.draw(gui, ctx)
   if not fields then error("panel.setup was not called") end
@@ -318,7 +320,10 @@ function M.draw(gui, ctx)
     else picked = button(gui, x0 + 18, y - 1, label, 1, 1, 1) end
     if picked then M.selected = (not sel) and key or nil end
     tooltip(gui, key, "Click to pick this toy for Copy code / Paste code / Reset.")
-    text(gui, x0 + 18, y + 7, toy.motors .. (toy.motors == 1 and " motor" or " motors"), 0.5, 0.48, 0.45)
+    local about = toy.motors .. (toy.motors == 1 and " motor" or " motors")
+    if toy.motors == 0 then about = "no vibration" end
+    if toy.moves and #toy.moves > 0 then about = about .. ", " .. table.concat(toy.moves, ", ") end
+    text(gui, x0 + 18, y + 7, about, 0.5, 0.48, 0.45)
 
     for k, f in ipairs(fields) do
       if cell(gui, ctx, key, f, x0 + COL0 + (k - 1) * PITCH, y) then changed = true end

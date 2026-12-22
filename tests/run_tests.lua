@@ -1096,7 +1096,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 32, "sixteen event cells per toy (" .. cells .. ")")
+check(cells == 34, "seventeen event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -2431,7 +2431,7 @@ do
   check(has_text("Idle is off"), "it says idle is off for this toy")
   local cells_now = 0
   for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells_now = cells_now + 1 end end
-  check(cells_now == 32, "the panel's cells are unchanged under the editor")
+  check(cells_now == 34, "the panel's cells are unchanged under the editor")
   local xb = find_widget("Close the editor", 1, "button")
   local ex, ey = xb.x - 326, xb.y - 2
   local cx, cy = ex + 6, ey + 16
@@ -2688,6 +2688,57 @@ do
   toy_set("kicks", nil)
   ComponentGetValue2 = saved_get
   frame(10)
+end
+
+-- 71. Rotation and thrusting follow the vibration
+do
+  server_reply({ { DeviceAdded = { Id = 0, DeviceName = "Spinner", DeviceIndex = 6,
+    DeviceMessages = { ScalarCmd = {
+      { StepCount = 100, ActuatorType = "Vibrate" },
+      { StepCount = 100, ActuatorType = "Rotate" } } } } } })
+  server_reply({ { DeviceAdded = { Id = 0, DeviceName = "Thruster", DeviceIndex = 7,
+    DeviceMessages = { ScalarCmd = { { StepCount = 50, ActuatorType = "Oscillate" } } } } } })
+  frame(30)
+  local function motion_peaks(frames, action)
+    local start = #server.sent
+    if action then action() end
+    frame(frames)
+    local out = { rot = 0, vib = 0, osc = 0, rot_last = nil }
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      for _, sc in ipairs(cmd.Scalars) do
+        if cmd.DeviceIndex == 6 and sc.ActuatorType == "Rotate" then
+          out.rot = math.max(out.rot, sc.Scalar); out.rot_last = sc.Scalar
+          check(sc.Index == 1, "rotation goes to the rotate actuator's index")
+        elseif cmd.DeviceIndex == 6 and sc.ActuatorType == "Vibrate" then out.vib = math.max(out.vib, sc.Scalar)
+        elseif cmd.DeviceIndex == 7 and sc.ActuatorType == "Oscillate" then out.osc = math.max(out.osc, sc.Scalar) end
+      end
+    end
+    return out
+  end
+  local quiet = motion_peaks(30)
+  check(quiet.rot == 0 and quiet.osc == 0, "nothing turns while nothing happens")
+  local pk = motion_peaks(60, function() shot(1000) end)
+  check(pk.vib > 0.3 and pk.rot > 0.3, "a shot spins the rotating toy too (" .. pk.vib .. ", " .. pk.rot .. ")")
+  check(pk.osc > 0.3, "and moves a toy that only thrusts (" .. pk.osc .. ")")
+  check(pk.rot_last == 0, "the rotation winds down again afterwards (" .. tostring(pk.rot_last) .. ")")
+  frame(60)
+  -- the toy's own level scales it, and 0 turns it off
+  mod_state().profiles:set("Spinner", "motion", 0)
+  local off = motion_peaks(60, function() shot(1000) end)
+  check(off.vib > 0.3 and off.rot == 0, "the Rotation level at 0 keeps it still but still vibrates")
+  mod_state().profiles:set("Spinner", "motion", nil)
+  frame(60)
+  -- the panel says what the toys can do
+  world.inventory_open = true; OnPausedChanged(true, true)
+  pause_frame(2)
+  if not has_text("Spells to Pleasure: toys") then gui_clicks[7303] = true pause_frame(2) end
+  check(has_text("1 motor, rotates") and has_text("no vibration, thrusts"), "the panel says which toys rotate or thrust")
+  check(find_widget("Rotation and thrusting", 1, "imgbtn") ~= nil, "there's a Rotation and thrusting cell")
+  world.inventory_open = false; OnPausedChanged(false, false)
+  frame(5)
+  server_reply({ { DeviceRemoved = { Id = 0, DeviceIndex = 6 } } })
+  server_reply({ { DeviceRemoved = { Id = 0, DeviceIndex = 7 } } })
+  frame(30)
 end
 
 -- 61. A new Intiface address in Mod Settings is used right away
