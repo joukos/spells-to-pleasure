@@ -118,7 +118,7 @@ event (hover an icon to see its name):
   winding down over about half a second. 0 keeps the toy still while it
   vibrates. The line under a toy's name says if it rotates or thrusts.
 - **[Mute]**: silences only that toy until you click it again or restart
-  the game. **Home** mutes every toy.
+  the game. **End** stops every toy at once.
 - **[Test]**: buzzes only that toy, so you can tell the rows apart.
 - The small bars left of each name show what its motors are doing right now.
 
