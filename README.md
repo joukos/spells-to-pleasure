@@ -111,6 +111,8 @@ event (hover an icon to see its name):
   It helps gamepads and other motors that barely move when run softly.
   Silence stays silent. If everything feels weak, first check **Maximum
   intensity** in Mod Settings (60% by default).
+- **[Mute]**: silences only that toy until you click it again or restart
+  the game. **Home** mutes every toy.
 - **[Test]**: buzzes only that toy, so you can tell the rows apart.
 - The small bars left of each name show what its motors are doing right now.
 
@@ -122,6 +124,21 @@ kept.
 its settings on the clipboard as a short code like `NH1-AAAAAAA62K2K`. To use
 someone's code, copy it, pick your toy and click **[Paste code]**. **[Reset]**
 puts the picked toy back to the defaults.
+
+**Idle pattern:** instead of a steady hum, the idle hum can follow a shape you
+draw. Pick a toy and click **[Idle pattern]**. Hold the left mouse button and
+draw across the box: left to right is time, height is strength, and the top
+is the toy's idle level. On a toy with two motors, the right mouse button
+draws a second line for the hits motor (blue), which is otherwise quiet
+while idle. The low-end boost raises the top but keeps the drawing's whole
+shape, so low parts can still go quiet. The toy plays the drawing while the editor is open,
+so you can feel it as you go (if its idle hum is off, it plays here only).
+**Loop** sets how long one pass takes, from half a second to 8 seconds, and
+the joins between steps can be **Raw** (steps as drawn), **Bumpy** (straight
+lines) or **Smooth** (slightly rounded, the default). Bumpy and Smooth also
+soften the jump from the end of the loop back to its start. **[Steady]**
+removes the pattern. A gold corner on the idle cell means the toy has one,
+and it goes along in the share code.
 
 ## Mod settings
 

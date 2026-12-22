@@ -110,6 +110,7 @@ local haptics_state = {
                ui = 0, idle = 0, lift = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
+  muted_toys = {},   -- toys muted from the panel, for this session only
 }
 local S = haptics_state
 local smoother = nil
@@ -156,6 +157,7 @@ local function setup()
     end
     if ModSettingSet then ModSettingSet(MOD_ID .. ".levels_moved", true) end
   end
+  S.pattern = dofile_once(MOD_PATH .. "files/pattern.lua")
   S.panel = dofile_once(MOD_PATH .. "files/panel.lua")
   S.panel.setup(S.profiles_mod)
   S.clipboard = dofile_once(MOD_PATH .. "files/clipboard.lua")
@@ -211,7 +213,7 @@ local function panel_message(text)
 end
 
 local function copy_code(key)
-  local code = S.profiles_mod.encode(S.profiles:resolve(key, S.defaults))
+  local code = S.profiles_mod.encode(S.profiles:resolve(key, S.defaults), S.profiles:pattern(key))
   print("Haptics: share code for " .. key .. ": " .. code)
   -- Also saved to a file next to the mod, in case the clipboard fails.
   pcall(function()
@@ -221,10 +223,11 @@ local function copy_code(key)
   local ok, err = S.clipboard.set(code)
   print("Haptics: clipboard: " .. tostring(S.clipboard.last_report))
   if ok then
-    panel_message("Copied " .. code)
+    -- (a code with an idle pattern is too long for the footer)
+    panel_message(#code <= 40 and ("Copied " .. code) or "Copied the code, with the idle pattern")
   else
     print("Haptics: copy to clipboard failed: " .. tostring(err))
-    panel_message(code .. " (clipboard failed, see haptics_log.txt)")
+    panel_message(#code <= 40 and (code .. " (clipboard failed, see haptics_log.txt)") or "Clipboard failed: the code is in haptics_log.txt")
     GamePrint("Haptics: clipboard failed: " .. tostring(err))
   end
   S.panel_msg_until = now() + 15
@@ -242,7 +245,7 @@ local function paste_code(key)
     panel_message("Not pasted: " .. why)
     return false
   end
-  S.profiles:apply(key, values)
+  S.profiles:apply(key, values, why)   -- (on success the second value is the idle pattern)
   panel_message("Pasted settings into " .. key)
   return true
 end
@@ -336,6 +339,11 @@ local function draw_panel(t)
       on_copy = copy_code,
       on_paste = paste_code,
       on_changed = save_profiles,
+      muted = S.muted_toys,
+      on_mute = function(key)
+        S.muted_toys[key] = (not S.muted_toys[key]) or nil
+        debug_log("toy %s %s", key, S.muted_toys[key] and "muted" or "unmuted")
+      end,
     })
     if close then S.panel_open = false end
   end
@@ -701,12 +709,25 @@ local function tick()
   S.last_tick = t
   S.engine:prune(t)
   local idle_allowed = in_world_update and not S.paused
+  -- The idle pattern editor plays its pattern on the toy being edited.
+  if not S.panel_open then S.panel.editing = nil end
+  local preview = (not S.muted) and S.panel.preview_level(S.profiles, S.defaults) or nil
   -- Every toy mixes the same events with its own settings.
   for _, dev in ipairs(S.client:toys()) do
     local p = S.profiles:resolve(dev.key, S.defaults)
+    local editing = preview and dev.key == S.panel.editing
+    local silent = (silent and not editing) or S.muted_toys[dev.key] == true
     local levels = S.engine:mix(t, p, paused_filter, dev.key)
     local steady, hits = levels.ambient, levels.impulse
-    if idle_allowed and (p.idle or 0) > steady then steady = p.idle end
+    -- The idle hum: `idle_top` on the steady motor, or the drawn pattern
+    -- (one layer per motor) scaled to it.
+    local idle_top = idle_allowed and (p.idle or 0) or 0
+    if editing then idle_top = preview end
+    local idle1, idle2 = 1, 0
+    local pat = S.profiles:pattern(dev.key)
+    if pat and idle_top > 0 then
+      idle1, idle2 = S.pattern.level(pat, t, 1), S.pattern.level(pat, t, 2)
+    end
     if S.combine then
       local both = math.max(steady, hits)
       steady, hits = both, both
@@ -731,6 +752,16 @@ local function tick()
     local lift = p.lift or 0
     if lift > 0 then
       steady, hits = S.haptics.lift(steady, lift), S.haptics.lift(hits, lift)
+    end
+    -- The idle hum joins in after the boost: the boost raises its top, but a
+    -- drawn pattern keeps its whole shape from zero up to there.
+    if idle_top > 0 then
+      local top = lift > 0 and S.haptics.lift(idle_top, lift) or idle_top
+      steady, hits = math.max(steady, top * idle1), math.max(hits, top * idle2)
+      if S.combine then
+        local both = math.max(steady, hits)
+        steady, hits = both, both
+      end
     end
     local cap = silent and 0 or S.max_intensity * (p.all or 1)
     steady, hits = steady * cap, hits * cap
