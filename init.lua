@@ -588,6 +588,13 @@ local function read_game_events(t)
         S.engine:tentacle(t, 1 / (1 + (ev.distance / 220) ^ 2))
         debug_log("tentacle%s at %d px", ev.by_player and "" or " (not a shot)", ev.distance)
       end
+    elseif ev.type == "tablet_hit" then
+      -- (the physics hit and the projectile hit may land a frame apart: one smack)
+      if t - (S.last_tablet_hit or -1) >= 0.12 then
+        S.last_tablet_hit = t
+        S.engine:tablet_smack(t, ev.damage, ev.distance)
+      end
+      debug_log("tablet hit for %.0f hp%s at %d px", ev.damage, ev.kill and " (killed)" or "", ev.distance)
     elseif ev.type == "shot_shake" then
       S.engine:shot_shake(t, ev.shake, ev.distance)
       debug_log("screen-shaking shot by another, shake %.1f at %d px", ev.shake, ev.distance)

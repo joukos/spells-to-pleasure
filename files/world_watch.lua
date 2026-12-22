@@ -51,6 +51,8 @@ function M.new()
     seas = {},         -- entity id -> info for the Sea spells
     sea = 0,           -- nearest rising sea, 0..1
     clouds = {},       -- entity id -> info for the rain clouds
+    tablets = {},      -- tablet entity id -> { x, y, fast_until }
+    near_tablet = {},  -- creature id -> { hp, until, x, y } while a flying tablet is close
     rain = nil,        -- strongest rain: { level 0..1, thunder = bool }
     worm_sizes = {},   -- worm entity id -> size 0..1
     worm_rains = {},   -- entity id -> info for Matosade (worm rain) spells
@@ -211,6 +213,8 @@ end
 --   { type = "lightning", distance = px }  someone else's lightning bolt
 --   { type = "tentacle", distance = px, by_player = bool }  a new tentacle
 --   { type = "chain", distance = px }      a Chain Bolt jump
+--   { type = "tablet_hit", damage = hp, distance = px }  a thrown tablet
+--                                          hurt something (hp as shown in game)
 --   { type = "new_file", file = path }     with report_files on: a kind of
 --                                          projectile not seen before
 -- and keeps self.black_hole, self.white_hole, self.plasma, self.saw,
@@ -388,6 +392,10 @@ function Watch:update(now, player)
     end
   end
 
+  -- Thrown tablets: while one flies fast, watch the creatures close to it;
+  -- one losing health (or dying) right then was hit by it.
+  self:watch_tablets(now, player, px, py, events)
+
   -- The Sea spells: the nearest, rising as it fills.
   self.sea = 0
   for id, info in pairs(self.seas) do
@@ -510,6 +518,82 @@ function M.circle_level(radius, d)
   local out = d - radius
   if out > M.CIRCLE_CUTOFF then return 0, false end
   return 1 / (1 + (out / M.CIRCLE_FADE) ^ 2), false
+end
+
+-- Thrown tablets. A tablet counts as flying at TABLET_FAST px/s or more,
+-- and for TABLET_GRACE seconds after it slows down (the hit itself stops
+-- it). Creatures within TABLET_REACH px of a flying tablet are watched.
+M.TABLET_FAST = 90
+M.TABLET_GRACE = 0.25
+M.TABLET_REACH = 40
+M.TABLET_SCAN = 600
+
+local function hp_of(id)
+  local dm = EntityGetFirstComponent(id, "DamageModelComponent")
+  return dm and tonumber(ComponentGetValue2(dm, "hp")) or nil
+end
+
+function Watch:watch_tablets(now, player, px, py, events)
+  local seen = {}
+  -- every creature hurt this frame adds up to one hit
+  local hit = nil
+  local function hurt(damage, d, kill)
+    if not hit then
+      hit = { type = "tablet_hit", damage = 0, distance = d }
+      events[#events + 1] = hit
+    end
+    hit.damage = hit.damage + damage
+    hit.distance = math.min(hit.distance, d)
+    hit.kill = hit.kill or kill
+  end
+  for _, id in ipairs(EntityGetInRadiusWithTag(px, py, M.TABLET_SCAN, "tablet") or {}) do
+    -- (a tablet in an inventory is a child of it, not flying)
+    if (EntityGetParent(id) or 0) == 0 then
+      seen[id] = true
+      local x, y = EntityGetTransform(id)
+      local t = self.tablets[id]
+      if not t then
+        t = { x = x, y = y, at = now, fast_until = -1 }
+        self.tablets[id] = t
+      else
+        local dt = now - t.at
+        if dt > 0 then
+          local speed = math.sqrt((x - t.x) ^ 2 + (y - t.y) ^ 2) / dt
+          if speed >= M.TABLET_FAST then t.fast_until = now + M.TABLET_GRACE end
+        end
+        t.x, t.y, t.at = x, y, now
+      end
+      if now <= t.fast_until then
+        for _, c in ipairs(EntityGetInRadiusWithTag(x, y, M.TABLET_REACH, "mortal") or {}) do
+          if c ~= player then
+            local hp = hp_of(c)
+            if hp then
+              local w = self.near_tablet[c]
+              local cx, cy = EntityGetTransform(c)
+              if w and hp < w.hp - 1e-4 then
+                hurt((w.hp - hp) * 25, math.sqrt((cx - px) ^ 2 + (cy - py) ^ 2), hp <= 0)
+              end
+              self.near_tablet[c] = { hp = hp, ["until"] = t.fast_until, x = cx, y = cy }
+            end
+          end
+        end
+      end
+    end
+  end
+  for id in pairs(self.tablets) do
+    if not seen[id] then self.tablets[id] = nil end
+  end
+  -- watched creatures: one gone while the tablet was on it died of the hit
+  for c, w in pairs(self.near_tablet) do
+    if not EntityGetIsAlive(c) then
+      if now <= w["until"] then
+        hurt(math.max(w.hp, 0.04) * 25, math.sqrt((w.x - px) ^ 2 + (w.y - py) ^ 2), true)
+      end
+      self.near_tablet[c] = nil
+    elseif now > w["until"] then
+      self.near_tablet[c] = nil
+    end
+  end
 end
 
 -- The Sea spells, by file name. Each fills a 300 x 256 px area whose middle

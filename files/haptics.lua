@@ -218,6 +218,23 @@ function Engine:chain_zap(now, strength)
   self:pulse(now, "ambient", 0.5 * s, 0.003, 0.02, 0.08, nil, E)
 end
 
+-- A thrown tablet hurting something: a hard smack on the hits motor with a
+-- thump through the steady one, then a little rebound. Harder for more
+-- damage: about 55% for 25 hp, full from about 150 hp. A far one is softer.
+function M.tablet_strength(damage, distance)
+  local s = 0.55 + 0.17 * math.log(math.max(1, (damage or 0) / 25)) / math.log(2)
+  s = math.max(0.55, math.min(1, s))
+  local d = distance or 0
+  return s * math.max(0.5, 1 / (1 + (d / 250) ^ 2))
+end
+function Engine:tablet_smack(now, damage, distance)
+  local s = M.tablet_strength(damage, distance)
+  local E = "kicks"
+  self:pulse(now, "impulse", 1.0 * s, 0.003, 0.05, 0.16, nil, E)
+  self:pulse(now, "ambient", 0.8 * s, 0.003, 0.04, 0.22, nil, E)
+  self:pulse(now, "impulse", 0.35 * s, 0.01, 0.02, 0.08, 0.24, E)
+end
+
 -- Being teleported (not by your own Teleport Bolt: by Teleportitis, a
 -- portal, Swapper, an enemy...): a sudden, strong jolt through both motors
 -- that fades over about a second. A longer jump hits harder: about 55% for

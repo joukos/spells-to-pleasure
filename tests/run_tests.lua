@@ -2615,6 +2615,81 @@ do
   check(ta > ra + 0.1, "a thundercloud rumbles too (" .. ta .. ")")
 end
 
+-- 70. A thrown tablet smacks, harder for more damage
+do
+  local hps = {}
+  local saved_get = ComponentGetValue2
+  ComponentGetValue2 = function(c, field)
+    if c >= 500000 and c < 600000 and field == "hp" then return hps[c - 500000] end
+    return saved_get(c, field)
+  end
+  local function throw(damage, opts)
+    opts = opts or {}
+    local enemy, tablet = 941, 940
+    place(enemy, 100, 0, { mortal = true }); world.damage_models[enemy] = true
+    hps[enemy] = 40
+    place(tablet, 0, 0, { tablet = true })
+    if opts.held then world.parents[tablet] = 1 end
+    frame(2)
+    local start = #server.sent
+    -- flies at the enemy at 4 px a frame (240 px/s)
+    for i = 1, 24 do
+      world.entities[tablet].x = math.min(96, i * 4)
+      if i == 24 and damage then
+        if opts.kill then world.entities[enemy].alive = false else hps[enemy] = hps[enemy] - damage / 25 end
+      end
+      frame(1)
+    end
+    frame(30)
+    local a, b = 0, 0
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar) else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    world.entities[tablet].alive = false
+    world.entities[enemy].alive = false
+    world.parents[tablet] = nil
+    world.damage_models[enemy] = nil
+    frame(30)
+    return a, b
+  end
+  local _, none = throw(nil)
+  check(none == 0, "a flying tablet that hurts nothing is quiet (" .. none .. ")")
+  local _, light = throw(25)
+  local _, heavy = throw(200)
+  check(light > 0.3, "a tablet hurting something smacks (" .. light .. ")")
+  check(heavy > light + 0.15, "harder for more damage (" .. light .. " -> " .. heavy .. ")")
+  local _, kill = throw(0, { kill = true })
+  check(kill > 0.3, "killing with a tablet smacks too (" .. kill .. ")")
+  local _, held = throw(200, { held = true })
+  check(held == 0, "a tablet in the inventory doesn't count")
+  -- an enemy hurt by something else with no tablet flying near it
+  hps[942] = 40
+  place(942, 300, 0, { mortal = true }); world.damage_models[942] = true
+  frame(5)
+  local start = #server.sent
+  hps[942] = 30
+  frame(20)
+  local other = 0
+  for _, cmd in ipairs(scalar_cmds_since(start)) do
+    for _, sc in ipairs(cmd.Scalars) do other = math.max(other, sc.Scalar) end
+  end
+  check(other == 0, "other damage nearby isn't a tablet hit")
+  world.entities[942].alive = false
+  world.damage_models[942] = nil
+  toy_set("kicks", 0)
+  clock = clock + 1.1
+  frame(2)
+  local _, off = throw(200)
+  check(off == 0, "follows the toy's Kicks level")
+  toy_set("kicks", nil)
+  ComponentGetValue2 = saved_get
+  frame(10)
+end
+
 -- 61. A new Intiface address in Mod Settings is used right away
 do
   local opens = server.open_calls

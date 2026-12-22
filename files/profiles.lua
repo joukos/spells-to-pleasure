@@ -24,7 +24,7 @@ local DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 M.FIELDS = {
   { id = "shots",      kind = "gain",  label = "Wand shots",     icon = "shot" },
   { id = "explosions", kind = "gain",  label = "Explosions",     icon = "boom" },
-  { id = "kicks",      kind = "gain",  label = "Kicks",          icon = "kick" },
+  { id = "kicks",      kind = "gain",  label = "Kicks and thrown tablets",          icon = "kick" },
   { id = "damage",     kind = "gain",  label = "Damage taken",   icon = "hurt" },
   { id = "heartbeat",  kind = "gain",  label = "Low health heartbeat and air running out", icon = "beat" },
   { id = "electric",   kind = "gain",  label = "Electricity: charge, zap, plasma beams", icon = "zap" },
