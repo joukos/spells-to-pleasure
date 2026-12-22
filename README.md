@@ -15,9 +15,11 @@ its own settings. You can even use a normal gamepad: Intiface supports
 Xbox-compatible controllers on Windows. It runs on Windows and on Linux
 through Proton.
 
-> **Beta.** Tested on Windows with a Satisfyer Plug-ilicious 2. Linux
-> through Proton and other toys should work but haven't been tried yet.
-> Reports are very welcome: see [Reporting problems](#reporting-problems).
+> **Beta.** Tested on Windows. Linux through Proton should work but hasn't
+> been tested yet. The patterns are made for vibration motors: a toy's
+> other features, such as thrusting, rotating or heating, aren't used, and
+> a device with no vibration motor at all doesn't show up. Reports are very
+> welcome: see [Reporting problems](#reporting-problems).
 
 Wherever the game has its own number for something (how hard an explosion
 shakes the screen, how charged your wand is, how far you fell), the mod uses
