@@ -2721,6 +2721,32 @@ do
   check(pk.vib > 0.3 and pk.rot > 0.3, "a shot spins the rotating toy too (" .. pk.vib .. ", " .. pk.rot .. ")")
   check(pk.osc > 0.3, "and moves a toy that only thrusts (" .. pk.osc .. ")")
   check(pk.rot_last == 0, "the rotation winds down again afterwards (" .. tostring(pk.rot_last) .. ")")
+  -- no more Bluetooth writes than the update rate, counting each moved
+  -- actuator as a write (some toys get one per actuator)
+  do
+    local BP = loaded["mods/spells_to_pleasure/files/buttplug.lua"]
+    local sent = {}
+    local sock = { open = function() end, close = function() end, status = function() return "open" end,
+                   send = function(_, t) sent[#sent + 1] = t end, poll = function() return true, nil end }
+    local c = BP.new({ json = json, socket = sock, log = function() end })
+    c.state = "ready"
+    c:set_rate(10)
+    c:_add_device({ DeviceIndex = 0, DeviceName = "Spin", DeviceMessages = { ScalarCmd = {
+      { StepCount = 100, ActuatorType = "Vibrate" }, { StepCount = 100, ActuatorType = "Rotate" } } } })
+    local writes, only_vib = 0, 0
+    for f = 1, 60 do
+      local v = 1 - f / 60                             -- falls all the time
+      c:set_device_level(0, 1, v)
+      c:set_device_motion(0, v)
+      c:update(f / 60)
+    end
+    for _, t in ipairs(sent) do
+      local m = json.decode(t)[1].ScalarCmd
+      if m then writes = writes + #m.Scalars end
+    end
+    check(writes <= 11, "a toy that rotates gets no more writes than the update rate (" .. writes .. " in 1 s at 10/s)")
+    check(writes >= 6, "but still gets updates (" .. writes .. ")")
+  end
   frame(60)
   -- the toy's own level scales it, and 0 turns it off
   mod_state().profiles:set("Spinner", "motion", 0)

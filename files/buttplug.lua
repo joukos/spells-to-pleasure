@@ -234,7 +234,7 @@ end
 function Client:_flush(now)
   local due = false
   for _, dev in pairs(self.devices) do
-    if playable(dev) and now - dev.last_send >= dev.gap then
+    if playable(dev) and now - dev.last_send >= dev.gap * (dev.send_cost or 1) then
       due = true
       local targets = self:_device_targets(dev)
       local scalars = {}
@@ -248,18 +248,26 @@ function Client:_flush(now)
           scalars[#scalars + 1] = { Index = vib.index, Scalar = step / vib.steps, ActuatorType = "Vibrate" }
         end
       end
+      -- Rotation and thrusting change in 10% steps: they're slower than a
+      -- buzz anyway, and some toys get a separate Bluetooth write for each.
+      local motion_writes = 0
       for pos, m in ipairs(dev.motions) do
-        local level = math.floor(dev.motion_peak * 20 + 0.5) / 20
+        local level = math.floor(dev.motion_peak * 10 + 0.5) / 10
         local step = math.floor(level * m.steps + 0.5)
         if dev.motion_sent[pos] ~= step then
           dev.motion_sent[pos] = step
           scalars[#scalars + 1] = { Index = m.index, Scalar = step / m.steps, ActuatorType = m.type }
+          motion_writes = motion_writes + 1
         end
       end
       dev.motion_peak = dev.motion_level
       if #scalars > 0 then
         self:_send("ScalarCmd", { DeviceIndex = dev.index, Scalars = scalars })
         dev.last_send = now
+        -- A send that also moved the rotation or thrusting may have cost the
+        -- toy an extra Bluetooth write each: wait that much longer before the
+        -- next one, so the toy gets no more writes than the update rate.
+        dev.send_cost = 1 + motion_writes
       end
       if dev.levels then
         for slot, level in pairs(dev.levels) do dev.peaks[slot] = level end
