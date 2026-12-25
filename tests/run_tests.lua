@@ -2821,56 +2821,63 @@ end
 -- 73. Fire nearby: a low hum with crackles
 do
   local fw = dofile("files/fire_watch.lua")
-  local g = {}
-  local get = function(n) return g[n] end
-  check(fw.target(1000, get) == 0, "no fire found: nothing")
-  g[fw.PREFIX .. 3] = "995"
-  check(math.abs(fw.target(1000, get) - 0.25) < 1e-9, "one sensor found fire: its weight")
-  check(fw.target(1050, get) == 0, "an old count no longer counts")
-  check(fw.target(900, get) == 0, "a frame from an earlier session doesn't count")
-  for i = 1, #fw.SENSORS do g[fw.PREFIX .. i] = "1000" end
-  check(math.abs(fw.target(1000, get) - 1) < 1e-9, "every sensor: full")
   check(math.abs(fw.ease(0, 1, 0.3) - 0.3 / fw.RISE) < 1e-9, "eases up")
   check(fw.ease(1, 0, 100) == 0 and fw.ease(0.5, 0.5, 1) == 0.5, "eases down, and holds")
 
-  -- a round of sensors: one per threshold, named for its global
-  local saved = { EntityLoad, EntitySetName, EntityKill, EntityGetName, ComponentSetValue2, EntityGetFirstComponentIncludingDisabled }
-  local made, names, counts, at, killed = 0, {}, {}, {}, {}
-  EntityLoad = function(file, x, y) made = made + 1; at[880000 + made] = { file, x, y }; return 880000 + made end
-  EntitySetName = function(e, n) names[e] = n end
-  EntityGetName = function(e) return names[e] or "" end
-  EntityKill = function(e) killed[#killed + 1] = e end
+  -- Sensors: EntityLoad makes them; a sensor that finds fire removes
+  -- itself (here: the indexes in `burning` die right away).
+  local saved = { EntityLoad, ComponentSetValue2, EntityGetFirstComponentIncludingDisabled }
+  local made, counts, at, burning = 0, {}, {}, {}
+  EntityLoad = function(file, x, y)
+    made = made + 1
+    local id = 880000 + made
+    local index = (made - 1) % #fw.SENSORS + 1
+    at[id] = { file, x, y }
+    world.entities[id] = { x = x, y = y, alive = not burning[index], tags = {} }
+    return id
+  end
   EntityGetFirstComponentIncludingDisabled = function(e, t)
     if t == "MaterialAreaCheckerComponent" and e > 880000 then return e + 10000 end
+    return saved[3](e, t)
   end
   ComponentSetValue2 = function(c, f, v) if f == "count_min" then counts[c - 10000] = v end end
-  fw.spawn(12, 34)
+  local round = fw.spawn(12, 34)
   check(made == #fw.SENSORS, "places every sensor")
   check(at[880001][2] == 12 and at[880001][3] == 34, "at Minä")
-  check(names[880003] == fw.PREFIX .. 3, "named for its global")
   check(counts[880001] == fw.SENSORS[1][2] and counts[880005] == fw.SENSORS[5][2], "each with its own threshold")
-  -- sensors left on the player by an earlier test build are removed
-  local saved_kids = world.children[1]
-  names[777] = "arm_r"
-  world.children[1] = { 880001, 777, 880002 }
-  check(fw.cleanup(1) == 2 and killed[1] == 880001 and killed[2] == 880002, "old sensors on the player are removed, nothing else")
-  world.children[1] = saved_kids
-  EntityLoad, EntitySetName, EntityKill, EntityGetName, ComponentSetValue2, EntityGetFirstComponentIncludingDisabled = unpack(saved)
+  check(fw.collect(round) == 0, "none gone: no fire")
+  check(not world.entities[880001].alive and not world.entities[880005].alive, "the rest are removed")
+  burning[3] = true
+  check(math.abs(fw.collect(fw.spawn(0, 0)) - fw.SENSORS[3][3]) < 1e-9, "one gone: its weight")
+  for i = 1, #fw.SENSORS do burning[i] = true end
+  check(math.abs(fw.collect(fw.spawn(0, 0)) - 1) < 1e-9, "all gone: full")
+  for i = 1, #fw.SENSORS do burning[i] = nil end
   for _, f in ipairs({ "files/fire_sensor.xml", "files/fire_sensor_near.xml" }) do
     local xml = assert(io.open(f)):read("*a")
-    check(xml:find('LifetimeComponent lifetime="12"') and xml:find('kill_after_message="1"')
-      and not xml:find("InheritTransform"), f .. " is short-lived")
+    check(xml:find('LifetimeComponent lifetime="5"') and xml:find('kill_after_message="1"')
+      and not xml:find("LuaComponent") and not xml:find("mods/"), f .. " is short-lived and needs no mod file")
   end
 
-  -- in the game: the sensors report, the toy hums
+  -- sensors left on the player by test build m11a are removed
+  local saved_name, saved_kids = EntityGetName, world.children[1]
+  local names = { [777] = "arm_r", [778] = fw.PREFIX .. 1, [779] = fw.PREFIX .. 2 }
+  EntityGetName = function(e) return names[e] or "" end
+  for _, id in ipairs({ 777, 778, 779 }) do world.entities[id] = { x = 0, y = 0, alive = true, tags = {} } end
+  world.children[1] = { 778, 777, 779 }
+  check(fw.cleanup(1) == 2 and world.entities[777].alive and not world.entities[778].alive, "old sensors on the player are removed, nothing else")
+  world.children[1] = saved_kids
+  EntityGetName = saved_name
+
+  -- in the game: a round every half second, the toy hums
   local saved_frame = GameGetFrameNum
   local fno = 50000
   GameGetFrameNum = function() return fno end
   local function burn(frames, which)
+    for i = 1, #fw.SENSORS do burning[i] = nil end
+    for _, i in ipairs(which) do burning[i] = true end
     local start = #server.sent
     for _ = 1, frames do
       fno = fno + 1
-      if fno % 30 == 0 then for _, i in ipairs(which) do globals[fw.PREFIX .. i] = tostring(fno) end end
       frame(1)
     end
     local a, b = 0, 0
@@ -2883,14 +2890,14 @@ do
     end
     return a, b
   end
-  local saved_load, saved_name = EntityLoad, EntitySetName
-  local loads = 0
-  EntityLoad = function() loads = loads + 1; return 0 end
   local qa, qb = burn(30, {})
   check(qa == 0 and qb == 0, "no fire, no hum")
-  loads = 0
+  made = 0
   burn(60, {})
-  check(loads == 2 * #fw.SENSORS, "a round of sensors every half second (" .. loads .. ")")
+  check(made == 2 * #fw.SENSORS, "a round of sensors every half second (" .. made .. ")")
+  local alive = 0
+  for id = 880001, 880000 + made do if world.entities[id].alive then alive = alive + 1 end end
+  check(alive <= #fw.SENSORS, "and each round is cleared away (" .. alive .. " left)")
   local la = burn(120, { 3 })
   local a, b = burn(180, { 1, 2, 3, 4, 5 })
   check(la > 0 and la < a, "a little fire hums softly (" .. la .. ")")
@@ -2899,12 +2906,11 @@ do
   world.is_on_fire = true
   burn(150, { 1, 2, 3, 4, 5 })
   local fa = burn(30, { 1, 2, 3, 4, 5 })
-  loads = 0
+  made = 0
   burn(60, { 1, 2, 3, 4, 5 })
   world.is_on_fire = nil
   check(fa == 0, "not while Minä burns (" .. fa .. ")")
-  check(loads == 0, "and no sensors then")
-  EntityLoad, EntitySetName = saved_load, saved_name
+  check(made == 0, "and no sensors then")
   toy_set("fire", 0)
   clock = clock + 1.1
   frame(2)
@@ -2913,6 +2919,7 @@ do
   toy_set("fire", nil)
   burn(150, {})
   GameGetFrameNum = saved_frame
+  EntityLoad, ComponentSetValue2, EntityGetFirstComponentIncludingDisabled = unpack(saved)
 end
 
 -- 61. A new Intiface address in Mod Settings is used right away

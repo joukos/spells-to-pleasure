@@ -643,16 +643,28 @@ local function read_game_events(t)
   local fire_target = 0
   if player and GameGetFrameNum and not on_fire(player) then
     local fno = GameGetFrameNum()
-    fire_target = S.fire_watch.target(fno, function(name) return GlobalsGetValue(name, "") end)
-    local last = S.fire_round or -1e9
-    if fno - last >= S.fire_watch.INTERVAL or fno < last then
-      S.fire_round = fno
+    -- Two frames after a round: the sensors that found fire are gone.
+    local round = S.fire_round
+    if round and fno - round.frame >= S.fire_watch.CHECK_AFTER then
+      S.fire_round = nil
+      local ok, share = pcall(S.fire_watch.collect, round.ids)
+      -- (a round from before a pause or a reload says nothing)
+      S.fire_target = (ok and fno - round.frame == S.fire_watch.CHECK_AFTER) and share or 0
+    end
+    if fno - (S.fire_last or -1e9) >= S.fire_watch.INTERVAL or fno < S.fire_last then
       local x, y = EntityGetTransform(player)
       if x then
-        local ok, err = pcall(S.fire_watch.spawn, x, y)
-        if not ok then debug_log("fire sensors: %s", tostring(err)) end
+        local ok, ids = pcall(S.fire_watch.spawn, x, y)
+        if ok then S.fire_round = { frame = fno, ids = ids }
+        else debug_log("fire sensors: %s", tostring(ids)) end
       end
+      S.fire_last = fno
     end
+    fire_target = S.fire_target or 0
+  elseif S.fire_round then
+    pcall(S.fire_watch.collect, S.fire_round.ids)
+    S.fire_round = nil
+    S.fire_target = 0
   end
   S.fire_level = S.fire_watch.ease(S.fire_level or 0, fire_target, math.min(0.25, t - (S.fire_t or t)))
   S.fire_t = t
