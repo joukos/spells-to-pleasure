@@ -533,9 +533,11 @@ local function read_game_events(t)
   if player and t - (S.kick_hook_checked or -1) >= 1 then
     S.kick_hook_checked = t
     ensure_kick_hook(player)
-    local ok, added = pcall(S.fire_watch.ensure, player)
-    if not ok then debug_log("fire sensors: %s", tostring(added))
-    elseif added > 0 then debug_log("fire sensors added: %d", added) end
+    if S.fire_cleaned ~= player then
+      S.fire_cleaned = player
+      local ok, removed = pcall(S.fire_watch.cleanup, player)
+      if ok and removed > 0 then debug_log("removed %d old fire sensors", removed) end
+    end
   end
   -- Teleported: Minä jumped far in one frame, and not by a Teleport Bolt
   -- cast in the last few seconds.
@@ -640,7 +642,17 @@ local function read_game_events(t)
   -- Fire nearby. Not while Minä burns: the burn's damage plays then.
   local fire_target = 0
   if player and GameGetFrameNum and not on_fire(player) then
-    fire_target = S.fire_watch.target(GameGetFrameNum(), function(name) return GlobalsGetValue(name, "") end)
+    local fno = GameGetFrameNum()
+    fire_target = S.fire_watch.target(fno, function(name) return GlobalsGetValue(name, "") end)
+    local last = S.fire_round or -1e9
+    if fno - last >= S.fire_watch.INTERVAL or fno < last then
+      S.fire_round = fno
+      local x, y = EntityGetTransform(player)
+      if x then
+        local ok, err = pcall(S.fire_watch.spawn, x, y)
+        if not ok then debug_log("fire sensors: %s", tostring(err)) end
+      end
+    end
   end
   S.fire_level = S.fire_watch.ease(S.fire_level or 0, fire_target, math.min(0.25, t - (S.fire_t or t)))
   S.fire_t = t
