@@ -106,7 +106,7 @@ local haptics_state = {
   hp_checked = -1,
   -- What every toy uses until it's changed for that toy in the [Toys] panel.
   defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
-               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1, teleport = 1, motion = 1,
+               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1, teleport = 1, motion = 1, fire = 1,
                ui = 0, idle = 0, lift = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
@@ -167,6 +167,7 @@ local function setup()
   S.world_watch = dofile_once(MOD_PATH .. "files/world_watch.lua")
   S.watch = S.world_watch.new()
   S.body = dofile_once(MOD_PATH .. "files/body_watch.lua").new()
+  S.fire_watch = dofile_once(MOD_PATH .. "files/fire_watch.lua")
 
   local ok, net = pcall(pollnet_ffi.load, MOD_PATH .. "bin/pollnet.dll")
   if not ok then
@@ -426,6 +427,14 @@ local function wand_just_fired(player)
       or now_frame - (S.wand_changed_frame or -1000) <= CAST_WINDOW_FRAMES
 end
 
+-- Is Minä burning?
+local function on_fire(player)
+  local dm = EntityGetFirstComponent(player, "DamageModelComponent")
+  if not dm then return false end
+  local ok, v = pcall(ComponentGetValue2, dm, "is_on_fire")
+  return ok and v == true
+end
+
 local function read_game_events(t)
   local shots = take_global("spells_to_pleasure_shot_count")
   local shot_power = take_global("spells_to_pleasure_shot_power")
@@ -524,6 +533,9 @@ local function read_game_events(t)
   if player and t - (S.kick_hook_checked or -1) >= 1 then
     S.kick_hook_checked = t
     ensure_kick_hook(player)
+    local ok, added = pcall(S.fire_watch.ensure, player)
+    if not ok then debug_log("fire sensors: %s", tostring(added))
+    elseif added > 0 then debug_log("fire sensors added: %d", added) end
   end
   -- Teleported: Minä jumped far in one frame, and not by a Teleport Bolt
   -- cast in the last few seconds.
@@ -625,6 +637,19 @@ local function read_game_events(t)
   S.engine:set_worm(S.watch.worm)
   S.engine:set_sea(S.watch.sea)
   S.engine:set_rain(S.watch.rain)
+  -- Fire nearby. Not while Minä burns: the burn's damage plays then.
+  local fire_target = 0
+  if player and GameGetFrameNum and not on_fire(player) then
+    fire_target = S.fire_watch.target(GameGetFrameNum(), function(name) return GlobalsGetValue(name, "") end)
+  end
+  S.fire_level = S.fire_watch.ease(S.fire_level or 0, fire_target, math.min(0.25, t - (S.fire_t or t)))
+  S.fire_t = t
+  S.engine:set_fire(S.fire_level)
+  if S.debug then
+    local near = S.fire_level >= 0.1
+    if near ~= (S.fire_near or false) then debug_log(near and "fire nearby (%.2f)" or "fire gone", fire_target) end
+    S.fire_near = near
+  end
   if S.debug then
     local c = S.watch.circle
     local desc = c and c.level >= 0.1 and (c.style .. (c.inside and " (inside)" or "")) or nil

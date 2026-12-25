@@ -42,6 +42,7 @@ M.FIELDS = {
   { id = "teleport",   kind = "gain",  label = "Being teleported", icon = "teleport", column = 3.55 },
   { id = "lift",       kind = "level", label = "Low-end boost",  icon = "lift", step = 0.05, max = 0.5 },
   { id = "motion",     kind = "gain",  label = "Rotation and thrusting (toys that have them)", icon = "motion" },
+  { id = "fire",       kind = "gain",  label = "Fire nearby",    icon = "fire", column = 3.7 },
 }
 -- Panel column order: fields with an icon, by `column` (default: list order).
 local BY_ID = {}

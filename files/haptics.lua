@@ -24,6 +24,7 @@ local air_alarm -- defined below
 local sea_surge -- defined below
 local trip_feel -- defined below
 local rain_patter -- defined below
+local fire_crackle -- defined below
 
 -- Low-end boost: a level above zero is lifted to start from `lift`
 -- (0..1); 0 stays 0 and 1 stays 1. Levels under 1% count as silence.
@@ -149,6 +150,7 @@ function Engine:mix(now, gains, only, toy)
   if (self.sea or 0) > 0 then add("liquids", sea_surge(self.sea, now)) end
   if self.trip_start and now - self.trip_start < M.TRIP_LENGTH then add("quakes", trip_feel(now - self.trip_start, now)) end
   if self.rain and self.rain.level > 0 then add("liquids", rain_patter(self.rain.level, self.rain.thunder, now)) end
+  if (self.fire or 0) > 0 then add("fire", fire_crackle(self.fire, now)) end
   if self.air and self.air < M.AIR_WARN then add("heartbeat", air_alarm(self.air, self.air_phase or 0)) end
   if (self.plasma or 0) > 0 then add("electric", plasma_sizzle(self.plasma, now)) end
   local z = zap_level(self.zap_share, now)
@@ -184,6 +186,7 @@ function Engine:clear()
   self.worm = 0
   self.sea = 0
   self.rain = nil
+  self.fire = 0
   self.trip_start = nil
   self.spiral = 0
   self.circle = nil
@@ -684,6 +687,26 @@ rain_patter = function(level, thunder, now)
     end
   end
   return level * a, level * drop
+end
+
+-- Fire nearby, 0..1 (how much is burning around Minä). A low hum on the
+-- steady motor that flickers like the game's fire sound, with scattered
+-- crackles on the hits motor, more of them the more there is. Kept low, at
+-- most about a third on the steady motor, so it sits under everything else.
+function Engine:set_fire(level)
+  self.fire = level or 0
+end
+
+fire_crackle = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local a = level * (0.22 + 0.05 * math.sin(now * 2 * math.pi * 1.3) + 0.04 * noise(math.floor(now * 6), 12.9898))
+  local t = now * 9
+  local step = math.floor(t)
+  local b = 0
+  if noise(step, 78.233) < 0.25 + 0.35 * level then
+    b = level * (0.25 + 0.2 * noise(step, 39.346)) * (1 - (t - step))
+  end
+  return a, b
 end
 
 -- Air left in Minä's lungs, 0..1 (nil = full or unknown). Below AIR_WARN it

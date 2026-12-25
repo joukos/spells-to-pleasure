@@ -59,6 +59,7 @@ that number, so what you feel matches what you see.
 | Kicks and thrown tablets | A medium punch when Minä's kick connects with a creature, item, prop or rock. With the Telekinetic Kick perk: a soft swell when an object lifts, and a whoosh when it's thrown. A thrown tablet that hurts something lands a hard smack, harder the more damage it does. |
 | Landing | A low thud sized by how far Minä fell. Small hops don't count. |
 | Liquids | A soft splash with ripples when falling in, then a slow wave while you're in it: deeper and slower with your head under, slower in oil, fizzy in acid. A Sea spell filling up nearby rolls in heavy swells that grow as it fills, and standing under a rain cloud patters with drops (a thundercloud rumbles too). |
+| Fire nearby | A low, flickering hum with scattered crackles while things burn around you, growing with how much is on fire. It stays under the other feels, and stops while Minä is burning, since the burn damage plays then. |
 | Damage | A spike sized by how much health the hit took. |
 | Low health and air | A heartbeat below 25% health, faster as it drops. When your air runs low under water, a drowning countdown: two notes alternating between the motors, faster and stronger until you surface. |
 | Electricity | Holding an Electric Charge wand in liquid: a buzz that grows and flickers faster with the game's charge counter, then a hard jolt when it zaps. Near a plasma beam, yours or the world's: a hot sizzle that rises sharply as you get closer to the beam. |

@@ -1,0 +1,23 @@
+<Entity name="spells_to_pleasure_fire">
+  <!-- Rides along with the player (init.lua adds it as a child and sets
+       count_min and its name). Every 10 frames the game counts the fire
+       cells in the small box around Minä; when there are more than count_min, it
+       calls fire_sensor.lua, which notes the frame for init.lua. -->
+  <InheritTransformComponent />
+  <MaterialAreaCheckerComponent
+    update_every_x_frame="10"
+    area_aabb.min_x="-48"
+    area_aabb.min_y="-40"
+    area_aabb.max_x="48"
+    area_aabb.max_y="40"
+    material="fire"
+    count_min="15"
+    look_for_failure="0"
+    always_check_fullness="1"
+    kill_after_message="0"
+  ></MaterialAreaCheckerComponent>
+  <LuaComponent
+    script_material_area_checker_success="mods/spells_to_pleasure/files/fire_sensor.lua"
+    execute_every_n_frame="-1"
+  ></LuaComponent>
+</Entity>

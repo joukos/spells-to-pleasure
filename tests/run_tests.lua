@@ -1096,7 +1096,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 34, "seventeen event cells per toy (" .. cells .. ")")
+check(cells == 36, "eighteen event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -2431,7 +2431,7 @@ do
   check(has_text("Idle is off"), "it says idle is off for this toy")
   local cells_now = 0
   for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells_now = cells_now + 1 end end
-  check(cells_now == 34, "the panel's cells are unchanged under the editor")
+  check(cells_now == 36, "the panel's cells are unchanged under the editor")
   local xb = find_widget("Close the editor", 1, "button")
   local ex, ey = xb.x - 326, xb.y - 2
   local cx, cy = ex + 6, ey + 16
@@ -2816,6 +2816,83 @@ do
   check(off == 0, "follows the toy's Earthquakes level")
   toy_set("quakes", nil)
   frame(250)
+end
+
+-- 73. Fire nearby: a low hum with crackles
+do
+  local fw = dofile("files/fire_watch.lua")
+  local g = {}
+  local get = function(n) return g[n] end
+  check(fw.target(1000, get) == 0, "no fire found: nothing")
+  g[fw.PREFIX .. 3] = "995"
+  check(math.abs(fw.target(1000, get) - 0.25) < 1e-9, "one sensor found fire: its weight")
+  check(fw.target(1040, get) == 0, "an old count no longer counts")
+  check(fw.target(900, get) == 0, "a frame from an earlier session doesn't count")
+  for i = 1, #fw.SENSORS do g[fw.PREFIX .. i] = "1000" end
+  check(math.abs(fw.target(1000, get) - 1) < 1e-9, "every sensor: full")
+  check(math.abs(fw.ease(0, 1, 0.3) - 0.3 / fw.RISE) < 1e-9, "eases up")
+  check(fw.ease(1, 0, 100) == 0 and fw.ease(0.5, 0.5, 1) == 0.5, "eases down, and holds")
+
+  -- the sensors are added once, as children of the player, with their thresholds
+  local saved = { EntityLoad, EntitySetName, EntityAddChild, EntityGetName, ComponentSetValue2, EntityGetFirstComponentIncludingDisabled }
+  local made, names, kids, counts = 0, {}, {}, {}
+  EntityLoad = function(file, x, y) made = made + 1; return 880000 + made end
+  EntitySetName = function(e, n) names[e] = n end
+  EntityGetName = function(e) return names[e] or "" end
+  EntityAddChild = function(p, e) kids[#kids + 1] = e end
+  EntityGetFirstComponentIncludingDisabled = function(e, t)
+    if t == "MaterialAreaCheckerComponent" and e > 880000 then return e + 10000 end
+  end
+  ComponentSetValue2 = function(c, f, v) if f == "count_min" then counts[c - 10000] = v end end
+  local saved_kids = world.children[1]
+  check(fw.ensure(1) == #fw.SENSORS, "adds every sensor")
+  world.children[1] = kids
+  check(fw.ensure(1) == 0, "and not again")
+  check(counts[880001] == fw.SENSORS[1][2] and counts[880005] == fw.SENSORS[5][2], "each with its own threshold")
+  world.children[1] = saved_kids
+  EntityLoad, EntitySetName, EntityAddChild, EntityGetName, ComponentSetValue2, EntityGetFirstComponentIncludingDisabled = unpack(saved)
+
+  -- in the game: the sensors report, the toy hums
+  local saved_frame = GameGetFrameNum
+  local fno = 50000
+  GameGetFrameNum = function() return fno end
+  local function burn(frames, which)
+    local start = #server.sent
+    for _ = 1, frames do
+      fno = fno + 1
+      if fno % 10 == 0 then for _, i in ipairs(which) do globals[fw.PREFIX .. i] = tostring(fno) end end
+      frame(1)
+    end
+    local a, b = 0, 0
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar) else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    return a, b
+  end
+  local qa, qb = burn(30, {})
+  check(qa == 0 and qb == 0, "no fire, no hum")
+  local la = burn(120, { 3 })
+  local a, b = burn(180, { 1, 2, 3, 4, 5 })
+  check(la > 0 and la < a, "a little fire hums softly (" .. la .. ")")
+  check(a > 0.15 and a <= 0.35, "a lot of fire: still a low hum (" .. a .. ")")
+  check(b > 0.1 and b <= 0.5, "with crackles on the hits motor (" .. b .. ")")
+  world.is_on_fire = true
+  burn(150, { 1, 2, 3, 4, 5 })
+  local fa = burn(30, { 1, 2, 3, 4, 5 })
+  world.is_on_fire = nil
+  check(fa == 0, "not while Minä burns (" .. fa .. ")")
+  toy_set("fire", 0)
+  clock = clock + 1.1
+  frame(2)
+  local off = burn(120, { 1, 2, 3, 4, 5 })
+  check(off == 0, "follows the toy's Fire nearby level")
+  toy_set("fire", nil)
+  burn(150, {})
+  GameGetFrameNum = saved_frame
 end
 
 -- 61. A new Intiface address in Mod Settings is used right away

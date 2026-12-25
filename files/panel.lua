@@ -242,7 +242,7 @@ local function cell(gui, ctx, key, f, x, y)
   return true
 end
 
-local COL0, PITCH = 124, 20
+local COL0, PITCH = 124, 19
 local ROW_H = 22
 M.WIDTH = 632
 
