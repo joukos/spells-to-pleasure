@@ -13,7 +13,7 @@
     area_aabb.max_x="140"
     area_aabb.max_y="90"
     material="fire"
-    material2="fire_blue"
+    material2="flame"
     count_min="30"
     look_for_failure="0"
     always_check_fullness="1"
