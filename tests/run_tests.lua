@@ -1096,7 +1096,7 @@ end
 check(find_widget("Satisfyer Plug-ilicious 2", 1, "button") and find_widget("Partner Toy", 1, "button"), "one row per toy")
 local cells = 0
 for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells = cells + 1 end end
-check(cells == 32, "sixteen event cells per toy (" .. cells .. ")")
+check(cells == 36, "eighteen event cells per toy (" .. cells .. ")")
 
 -- 37. Shift+click turns the partner's explosions off, and that sticks
 local function click(tip, nth, how, kind)
@@ -2431,7 +2431,7 @@ do
   check(has_text("Idle is off"), "it says idle is off for this toy")
   local cells_now = 0
   for _, w in ipairs(widgets) do if w.kind == "imgbtn" then cells_now = cells_now + 1 end end
-  check(cells_now == 32, "the panel's cells are unchanged under the editor")
+  check(cells_now == 36, "the panel's cells are unchanged under the editor")
   local xb = find_widget("Close the editor", 1, "button")
   local ex, ey = xb.x - 326, xb.y - 2
   local cx, cy = ex + 6, ey + 16
@@ -2688,6 +2688,238 @@ do
   toy_set("kicks", nil)
   ComponentGetValue2 = saved_get
   frame(10)
+end
+
+-- 71. Rotation and thrusting follow the vibration
+do
+  server_reply({ { DeviceAdded = { Id = 0, DeviceName = "Spinner", DeviceIndex = 6,
+    DeviceMessages = { ScalarCmd = {
+      { StepCount = 100, ActuatorType = "Vibrate" },
+      { StepCount = 100, ActuatorType = "Rotate" } } } } } })
+  server_reply({ { DeviceAdded = { Id = 0, DeviceName = "Thruster", DeviceIndex = 7,
+    DeviceMessages = { ScalarCmd = { { StepCount = 50, ActuatorType = "Oscillate" } } } } } })
+  frame(30)
+  local function motion_peaks(frames, action)
+    local start = #server.sent
+    if action then action() end
+    frame(frames)
+    local out = { rot = 0, vib = 0, osc = 0, rot_last = nil }
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      for _, sc in ipairs(cmd.Scalars) do
+        if cmd.DeviceIndex == 6 and sc.ActuatorType == "Rotate" then
+          out.rot = math.max(out.rot, sc.Scalar); out.rot_last = sc.Scalar
+          check(sc.Index == 1, "rotation goes to the rotate actuator's index")
+        elseif cmd.DeviceIndex == 6 and sc.ActuatorType == "Vibrate" then out.vib = math.max(out.vib, sc.Scalar)
+        elseif cmd.DeviceIndex == 7 and sc.ActuatorType == "Oscillate" then out.osc = math.max(out.osc, sc.Scalar) end
+      end
+    end
+    return out
+  end
+  local quiet = motion_peaks(30)
+  check(quiet.rot == 0 and quiet.osc == 0, "nothing turns while nothing happens")
+  local pk = motion_peaks(60, function() shot(1000) end)
+  check(pk.vib > 0.3 and pk.rot > 0.3, "a shot spins the rotating toy too (" .. pk.vib .. ", " .. pk.rot .. ")")
+  check(pk.osc > 0.3, "and moves a toy that only thrusts (" .. pk.osc .. ")")
+  check(pk.rot_last == 0, "the rotation winds down again afterwards (" .. tostring(pk.rot_last) .. ")")
+  -- no more Bluetooth writes than the update rate, counting each moved
+  -- actuator as a write (some toys get one per actuator)
+  do
+    local BP = loaded["mods/spells_to_pleasure/files/buttplug.lua"]
+    local sent = {}
+    local sock = { open = function() end, close = function() end, status = function() return "open" end,
+                   send = function(_, t) sent[#sent + 1] = t end, poll = function() return true, nil end }
+    local c = BP.new({ json = json, socket = sock, log = function() end })
+    c.state = "ready"
+    c:set_rate(10)
+    c:_add_device({ DeviceIndex = 0, DeviceName = "Spin", DeviceMessages = { ScalarCmd = {
+      { StepCount = 100, ActuatorType = "Vibrate" }, { StepCount = 100, ActuatorType = "Rotate" } } } })
+    local writes, only_vib = 0, 0
+    for f = 1, 60 do
+      local v = 1 - f / 60                             -- falls all the time
+      c:set_device_level(0, 1, v)
+      c:set_device_motion(0, v)
+      c:update(f / 60)
+    end
+    for _, t in ipairs(sent) do
+      local m = json.decode(t)[1].ScalarCmd
+      if m then writes = writes + #m.Scalars end
+    end
+    check(writes <= 11, "a toy that rotates gets no more writes than the update rate (" .. writes .. " in 1 s at 10/s)")
+    check(writes >= 6, "but still gets updates (" .. writes .. ")")
+  end
+  frame(60)
+  -- the toy's own level scales it, and 0 turns it off
+  mod_state().profiles:set("Spinner", "motion", 0)
+  local off = motion_peaks(60, function() shot(1000) end)
+  check(off.vib > 0.3 and off.rot == 0, "the Rotation level at 0 keeps it still but still vibrates")
+  mod_state().profiles:set("Spinner", "motion", nil)
+  frame(60)
+  -- the panel says what the toys can do
+  world.inventory_open = true; OnPausedChanged(true, true)
+  pause_frame(2)
+  if not has_text("Spells to Pleasure: toys") then gui_clicks[7303] = true pause_frame(2) end
+  check(has_text("1 motor, rotates") and has_text("no vibration, thrusts"), "the panel says which toys rotate or thrust")
+  check(find_widget("Rotation and thrusting", 1, "imgbtn") ~= nil, "there's a Rotation and thrusting cell")
+  world.inventory_open = false; OnPausedChanged(false, false)
+  frame(5)
+  server_reply({ { DeviceRemoved = { Id = 0, DeviceIndex = 6 } } })
+  server_reply({ { DeviceRemoved = { Id = 0, DeviceIndex = 7 } } })
+  frame(30)
+end
+
+-- 72. Orbs hum nearby; a fungal shift sways
+do
+  local orbs = {}
+  local saved_first = EntityGetFirstComponentIncludingDisabled
+  EntityGetFirstComponentIncludingDisabled = function(e, t)
+    if t == "OrbComponent" and orbs[e] then return 990000 + e end
+    return saved_first(e, t)
+  end
+  local function peaks(frames, action)
+    local start = #server.sent
+    if action then action() end
+    frame(frames)
+    local a, b = 0, 0
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar) else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    return a, b
+  end
+  orbs[960] = true
+  local near = peaks(90, function() place(960, 30, 0, { hittable = true }) end)
+  world.entities[960].alive = false
+  frame(30)
+  orbs[961] = true
+  local far = peaks(90, function() place(961, 260, 0, { hittable = true }) end)
+  world.entities[961].alive = false
+  frame(30)
+  check(near > 0.15 and near <= 0.65, "an orb nearby hums, gently (" .. near .. ")")
+  check(far < near * 0.5, "much less from farther away (" .. far .. ")")
+  EntityGetFirstComponentIncludingDisabled = saved_first
+
+  -- fungal shift: the game sets fungal_shift_last_frame
+  local quiet = peaks(30)
+  check(quiet == 0, "nothing before the shift")
+  local a, b = peaks(120, function() globals["fungal_shift_last_frame"] = "12345" end)
+  check(a > 0.3 and b > 0.3, "a fungal shift sways through both motors (" .. a .. ", " .. b .. ")")
+  frame(200)
+  local after = peaks(30)
+  check(after == 0, "and it's over in a few seconds")
+  toy_set("quakes", 0)
+  clock = clock + 1.1
+  frame(2)
+  local off = peaks(60, function() globals["fungal_shift_last_frame"] = "22345" end)
+  check(off == 0, "follows the toy's Earthquakes level")
+  toy_set("quakes", nil)
+  frame(250)
+end
+
+-- 73. Fire nearby: a low hum with crackles
+do
+  local fw = dofile("files/fire_watch.lua")
+  check(math.abs(fw.ease(0, 1, 0.3) - 0.3 / fw.RISE) < 1e-9, "eases up")
+  check(fw.ease(1, 0, 100) == 0 and fw.ease(0.5, 0.5, 1) == 0.5, "eases down, and holds")
+
+  -- Sensors: EntityLoad makes them; a sensor that finds fire removes
+  -- itself (here: the indexes in `burning` die right away).
+  local saved = { EntityLoad, ComponentSetValue2, EntityGetFirstComponentIncludingDisabled }
+  local made, counts, at, burning = 0, {}, {}, {}
+  EntityLoad = function(file, x, y)
+    made = made + 1
+    local id = 880000 + made
+    local index = (made - 1) % #fw.SENSORS + 1
+    at[id] = { file, x, y }
+    world.entities[id] = { x = x, y = y, alive = not burning[index], tags = {} }
+    return id
+  end
+  EntityGetFirstComponentIncludingDisabled = function(e, t)
+    if t == "MaterialAreaCheckerComponent" and e > 880000 then return e + 10000 end
+    return saved[3](e, t)
+  end
+  ComponentSetValue2 = function(c, f, v) if f == "count_min" then counts[c - 10000] = v end end
+  local round = fw.spawn(12, 34)
+  check(made == #fw.SENSORS, "places every sensor")
+  check(at[880001][2] == 12 and at[880001][3] == 34, "at Minä")
+  check(counts[880001] == fw.SENSORS[1][2] and counts[880005] == fw.SENSORS[5][2], "each with its own threshold")
+  check(fw.collect(round) == 0, "none gone: no fire")
+  check(not world.entities[880001].alive and not world.entities[880005].alive, "the rest are removed")
+  burning[3] = true
+  check(math.abs(fw.collect(fw.spawn(0, 0)) - fw.SENSORS[3][3]) < 1e-9, "one gone: its weight")
+  for i = 1, #fw.SENSORS do burning[i] = true end
+  check(math.abs(fw.collect(fw.spawn(0, 0)) - 1) < 1e-9, "all gone: full")
+  for i = 1, #fw.SENSORS do burning[i] = nil end
+  for _, f in ipairs({ "files/fire_sensor.xml", "files/fire_sensor_near.xml" }) do
+    local xml = assert(io.open(f)):read("*a")
+    check(xml:find('LifetimeComponent lifetime="5"') and xml:find('kill_after_message="1"')
+      and not xml:find("LuaComponent") and not xml:find("mods/"), f .. " is short-lived and needs no mod file")
+  end
+
+  -- sensors left on the player by test build m11a are removed
+  local saved_name, saved_kids = EntityGetName, world.children[1]
+  local names = { [777] = "arm_r", [778] = fw.PREFIX .. 1, [779] = fw.PREFIX .. 2 }
+  EntityGetName = function(e) return names[e] or "" end
+  for _, id in ipairs({ 777, 778, 779 }) do world.entities[id] = { x = 0, y = 0, alive = true, tags = {} } end
+  world.children[1] = { 778, 777, 779 }
+  check(fw.cleanup(1) == 2 and world.entities[777].alive and not world.entities[778].alive, "old sensors on the player are removed, nothing else")
+  world.children[1] = saved_kids
+  EntityGetName = saved_name
+
+  -- in the game: a round every half second, the toy hums
+  local saved_frame = GameGetFrameNum
+  local fno = 50000
+  GameGetFrameNum = function() return fno end
+  local function burn(frames, which)
+    for i = 1, #fw.SENSORS do burning[i] = nil end
+    for _, i in ipairs(which) do burning[i] = true end
+    local start = #server.sent
+    for _ = 1, frames do
+      fno = fno + 1
+      frame(1)
+    end
+    local a, b = 0, 0
+    for _, cmd in ipairs(scalar_cmds_since(start)) do
+      if cmd.DeviceIndex == 4 then
+        for _, sc in ipairs(cmd.Scalars) do
+          if sc.Index == 0 then a = math.max(a, sc.Scalar) else b = math.max(b, sc.Scalar) end
+        end
+      end
+    end
+    return a, b
+  end
+  local qa, qb = burn(30, {})
+  check(qa == 0 and qb == 0, "no fire, no hum")
+  made = 0
+  burn(60, {})
+  check(made == 2 * #fw.SENSORS, "a round of sensors every half second (" .. made .. ")")
+  local alive = 0
+  for id = 880001, 880000 + made do if world.entities[id].alive then alive = alive + 1 end end
+  check(alive <= #fw.SENSORS, "and each round is cleared away (" .. alive .. " left)")
+  local la = burn(120, { 3 })
+  local a, b = burn(180, { 1, 2, 3, 4, 5 })
+  check(la > 0 and la < a, "a little fire hums softly (" .. la .. ")")
+  check(a > 0.15 and a <= 0.35, "a lot of fire: still a low hum (" .. a .. ")")
+  check(b > 0.1 and b <= 0.5, "with crackles on the hits motor (" .. b .. ")")
+  world.is_on_fire = true
+  burn(150, { 1, 2, 3, 4, 5 })
+  local fa = burn(30, { 1, 2, 3, 4, 5 })
+  made = 0
+  burn(60, { 1, 2, 3, 4, 5 })
+  world.is_on_fire = nil
+  check(fa == 0, "not while Minä burns (" .. fa .. ")")
+  check(made == 0, "and no sensors then")
+  toy_set("fire", 0)
+  clock = clock + 1.1
+  frame(2)
+  local off = burn(120, { 1, 2, 3, 4, 5 })
+  check(off == 0, "follows the toy's Fire nearby level")
+  toy_set("fire", nil)
+  burn(150, {})
+  GameGetFrameNum = saved_frame
+  EntityLoad, ComponentSetValue2, EntityGetFirstComponentIncludingDisabled = unpack(saved)
 end
 
 -- 61. A new Intiface address in Mod Settings is used right away

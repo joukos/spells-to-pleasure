@@ -1,0 +1,22 @@
+<Entity name="spells_to_pleasure_fire">
+  <!-- Placed at Minä by init.lua every half second, which also sets its
+       count_min. The game counts the fire cells in the box around it
+       each frame; when there are more than count_min, the sensor removes
+       itself, and init.lua sees it gone two frames later. init.lua removes
+       the rest then. It needs no file from the mod: one caught in a save
+       removes itself 5 frames after loading, even with the mod turned off. -->
+  <LifetimeComponent lifetime="5" />
+  <MaterialAreaCheckerComponent
+    update_every_x_frame="1"
+    area_aabb.min_x="-140"
+    area_aabb.min_y="-90"
+    area_aabb.max_x="140"
+    area_aabb.max_y="90"
+    material="fire"
+    material2="flame"
+    count_min="30"
+    look_for_failure="0"
+    always_check_fullness="1"
+    kill_after_message="1"
+  ></MaterialAreaCheckerComponent>
+</Entity>

@@ -22,7 +22,9 @@ local spiral_hum -- defined below
 local circle_feel -- defined below
 local air_alarm -- defined below
 local sea_surge -- defined below
+local trip_feel -- defined below
 local rain_patter -- defined below
+local fire_crackle -- defined below
 
 -- Low-end boost: a level above zero is lifted to start from `lift`
 -- (0..1); 0 stays 0 and 1 stays 1. Levels under 1% count as silence.
@@ -146,7 +148,9 @@ function Engine:mix(now, gains, only, toy)
     add("circles", circle_feel(self.circle.style, self.circle.level, self.circle.inside, now))
   end
   if (self.sea or 0) > 0 then add("liquids", sea_surge(self.sea, now)) end
+  if self.trip_start and now - self.trip_start < M.TRIP_LENGTH then add("quakes", trip_feel(now - self.trip_start, now)) end
   if self.rain and self.rain.level > 0 then add("liquids", rain_patter(self.rain.level, self.rain.thunder, now)) end
+  if (self.fire or 0) > 0 then add("fire", fire_crackle(self.fire, now)) end
   if self.air and self.air < M.AIR_WARN then add("heartbeat", air_alarm(self.air, self.air_phase or 0)) end
   if (self.plasma or 0) > 0 then add("electric", plasma_sizzle(self.plasma, now)) end
   local z = zap_level(self.zap_share, now)
@@ -182,6 +186,8 @@ function Engine:clear()
   self.worm = 0
   self.sea = 0
   self.rain = nil
+  self.fire = 0
+  self.trip_start = nil
   self.spiral = 0
   self.circle = nil
   self.air = nil
@@ -602,6 +608,12 @@ M.CIRCLE_STYLES = {
   gravity = function(now)
     return 0.3 + 0.5 * wave(now, 0.6), 0.1 + 0.5 * wave(now + 0.83, 0.6)
   end,
+  -- An orb: a low, glowing hum that swells and settles slowly, with a faint
+  -- shimmer on the hits motor
+  orb = function(now)
+    local swell = wave(now, 0.35)
+    return 0.45 + 0.35 * swell, (0.1 + 0.15 * noise(math.floor(now * 12), 51.77)) * (0.5 + 0.5 * swell)
+  end,
   -- Projectile Transmutation Field: soft, woolly bounces
   fluff = function(now)
     local p = (now * 1.5) % 1
@@ -622,6 +634,24 @@ circle_feel = function(style, level, inside, now)
   local caps = M.CIRCLE_CAPS[style]
   local cap = inside and (caps and caps[2] or M.CIRCLE_INSIDE) or (caps and caps[1] or M.CIRCLE_MAX)
   return math.min(1, a) * level * cap, math.min(1, b) * level * cap
+end
+
+-- A fungal shift: the world's materials swap and the screen goes trippy.
+-- A woozy swirl that sways between the motors, swaying faster and faster,
+-- swelling in over half a second and fading out over the rest.
+M.TRIP_LENGTH = 4
+function Engine:fungal_shift(now)
+  self.trip_start = now
+end
+
+trip_feel = function(age, now)
+  local env
+  if age < 0.5 then env = age / 0.5 else env = 1 - (age - 0.5) / (M.TRIP_LENGTH - 0.5) end
+  env = math.max(0, env) ^ 1.2
+  -- the sway speeds up from about 0.7 to 2 a second
+  local phase = 0.7 * age + 0.16 * age * age
+  local sway = 0.5 + 0.5 * math.sin(phase * 2 * math.pi)
+  return env * (0.3 + 0.6 * sway), env * (0.3 + 0.6 * (1 - sway))
 end
 
 -- A Sea spell filling up nearby, 0..1: a heavy swell rolling about every
@@ -657,6 +687,26 @@ rain_patter = function(level, thunder, now)
     end
   end
   return level * a, level * drop
+end
+
+-- Fire nearby, 0..1 (how much is burning around Minä). A low hum on the
+-- steady motor that flickers like the game's fire sound, with scattered
+-- crackles on the hits motor, more of them the more there is. Kept low, at
+-- most about a third on the steady motor, so it sits under everything else.
+function Engine:set_fire(level)
+  self.fire = level or 0
+end
+
+fire_crackle = function(level, now)
+  if level <= 0 then return 0, 0 end
+  local a = level * (0.22 + 0.05 * math.sin(now * 2 * math.pi * 1.3) + 0.04 * noise(math.floor(now * 6), 12.9898))
+  local t = now * 9
+  local step = math.floor(t)
+  local b = 0
+  if noise(step, 78.233) < 0.25 + 0.35 * level then
+    b = level * (0.25 + 0.2 * noise(step, 39.346)) * (1 - (t - step))
+  end
+  return a, b
 end
 
 -- Air left in Minä's lungs, 0..1 (nil = full or unknown). Below AIR_WARN it

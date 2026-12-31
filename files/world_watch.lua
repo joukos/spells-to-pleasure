@@ -136,6 +136,11 @@ local function inspect(id, player)
   if M.SEA_FILES[base] and file:find("projectiles/", 1, true) then
     return { kind = "sea", file = file }
   end
+  -- Orbs of true knowledge hum like a small field (found by the slower
+  -- scan of everything on screen).
+  if EntityGetFirstComponentIncludingDisabled(id, "OrbComponent") then
+    return { kind = "orb", file = file, circle = "orb", circle_radius = M.FIELD_RADIUS.orb }
+  end
   local hole_radius, hole_kind = hole_of(id, file)
   local laser, laser_entity = laser_emitter(id)
   local proj = EntityGetFirstComponentIncludingDisabled(id, "ProjectileComponent")
@@ -507,6 +512,7 @@ for name, style in pairs({
 M.FIELD_RADIUS = {
   vacuum_powder = 64, vacuum_liquid = 64, vacuum_entities = 64,
   projectile_gravity_field = 96, projectile_thunder_field = 48, projectile_transmutation_field = 48,
+  orb = 10,
 }
 M.CIRCLE_FADE = 40     -- outside the circle its feel halves this far from the edge
 M.CIRCLE_CUTOFF = 180  -- and stops this far from it

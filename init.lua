@@ -106,7 +106,7 @@ local haptics_state = {
   hp_checked = -1,
   -- What every toy uses until it's changed for that toy in the [Toys] panel.
   defaults = { shots = 1, explosions = 1, quakes = 1, kicks = 1, landing = 1, liquids = 1,
-               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1, teleport = 1,
+               damage = 1, heartbeat = 1, electric = 1, death = 1, gold = 1, circles = 1, teleport = 1, motion = 1, fire = 1,
                ui = 0, idle = 0, lift = 0, all = 1, hits = 2 },
   smooth = {},         -- per toy key: { steady = smoother, hits = smoother }
   panel_open = false,
@@ -114,6 +114,7 @@ local haptics_state = {
 }
 local S = haptics_state
 local smoother = nil
+local M_RISE, M_FALL = 0.08, 0.5   -- rotation / thrusting: spin up, wind down
 
 local function log(msg)
   print(msg)
@@ -135,6 +136,7 @@ local function setup()
   local json = dofile_once(MOD_PATH .. "files/json.lua")
   local pollnet_ffi = dofile_once(MOD_PATH .. "files/pollnet_ffi.lua")
   local buttplug = dofile_once(MOD_PATH .. "files/buttplug.lua")
+  S.client_mod = buttplug
   local haptics = dofile_once(MOD_PATH .. "files/haptics.lua")
   smoother = dofile_once(MOD_PATH .. "files/smoother.lua")
   S.profiles_mod = dofile_once(MOD_PATH .. "files/profiles.lua")
@@ -165,6 +167,7 @@ local function setup()
   S.world_watch = dofile_once(MOD_PATH .. "files/world_watch.lua")
   S.watch = S.world_watch.new()
   S.body = dofile_once(MOD_PATH .. "files/body_watch.lua").new()
+  S.fire_watch = dofile_once(MOD_PATH .. "files/fire_watch.lua")
 
   local ok, net = pcall(pollnet_ffi.load, MOD_PATH .. "bin/pollnet.dll")
   if not ok then
@@ -320,7 +323,9 @@ local function draw_panel(t)
   if S.panel_open then
     local toys = {}
     for _, dev in ipairs(S.client:toys()) do
-      toys[#toys + 1] = { key = dev.key, motors = #dev.vibrators, live = S.client:sent_levels(dev) }
+      local moves = {}
+      for _, m in ipairs(dev.motions or {}) do moves[#moves + 1] = S.client_mod.MOTION_TYPES[m.type] end
+      toys[#toys + 1] = { key = dev.key, motors = #dev.vibrators, moves = moves, live = S.client:sent_levels(dev) }
     end
     if S.panel_msg and t > (S.panel_msg_until or 0) then S.panel_msg = nil end
     local close = S.panel.draw(gui, {
@@ -422,12 +427,29 @@ local function wand_just_fired(player)
       or now_frame - (S.wand_changed_frame or -1000) <= CAST_WINDOW_FRAMES
 end
 
+-- Is Minä burning?
+local function on_fire(player)
+  local dm = EntityGetFirstComponent(player, "DamageModelComponent")
+  if not dm then return false end
+  local ok, v = pcall(ComponentGetValue2, dm, "is_on_fire")
+  return ok and v == true
+end
+
 local function read_game_events(t)
   local shots = take_global("spells_to_pleasure_shot_count")
   local shot_power = take_global("spells_to_pleasure_shot_power")
   local lightning = take_global("spells_to_pleasure_shot_lightning") > 0
   local tentacle = take_global("spells_to_pleasure_shot_tentacle") > 0
   if take_global("spells_to_pleasure_shot_teleport") > 0 then S.last_teleport_cast = t end
+  -- A fungal shift sets this game global to the frame it happened on.
+  local fungal = GlobalsGetValue("fungal_shift_last_frame", "")
+  if S.fungal_seen == nil then
+    S.fungal_seen = fungal
+  elseif fungal ~= S.fungal_seen then
+    S.fungal_seen = fungal
+    S.engine:fungal_shift(t)
+    debug_log("fungal shift")
+  end
   local hit = take_global("spells_to_pleasure_hit")
   local explosive = take_global("spells_to_pleasure_hit_explosion") > 0
   local kick = take_global("spells_to_pleasure_kick")
@@ -511,6 +533,11 @@ local function read_game_events(t)
   if player and t - (S.kick_hook_checked or -1) >= 1 then
     S.kick_hook_checked = t
     ensure_kick_hook(player)
+    if S.fire_cleaned ~= player then
+      S.fire_cleaned = player
+      local ok, removed = pcall(S.fire_watch.cleanup, player)
+      if ok and removed > 0 then debug_log("removed %d old fire sensors", removed) end
+    end
   end
   -- Teleported: Minä jumped far in one frame, and not by a Teleport Bolt
   -- cast in the last few seconds.
@@ -612,6 +639,41 @@ local function read_game_events(t)
   S.engine:set_worm(S.watch.worm)
   S.engine:set_sea(S.watch.sea)
   S.engine:set_rain(S.watch.rain)
+  -- Fire nearby. Not while Minä burns: the burn's damage plays then.
+  local fire_target = 0
+  if player and GameGetFrameNum and not on_fire(player) then
+    local fno = GameGetFrameNum()
+    -- Two frames after a round: the sensors that found fire are gone.
+    local round = S.fire_round
+    if round and fno - round.frame >= S.fire_watch.CHECK_AFTER then
+      S.fire_round = nil
+      local ok, share = pcall(S.fire_watch.collect, round.ids)
+      -- (a round from before a pause or a reload says nothing)
+      S.fire_target = (ok and fno - round.frame == S.fire_watch.CHECK_AFTER) and share or 0
+    end
+    if fno - (S.fire_last or -1e9) >= S.fire_watch.INTERVAL or fno < S.fire_last then
+      local x, y = EntityGetTransform(player)
+      if x then
+        local ok, ids = pcall(S.fire_watch.spawn, x, y)
+        if ok then S.fire_round = { frame = fno, ids = ids }
+        else debug_log("fire sensors: %s", tostring(ids)) end
+      end
+      S.fire_last = fno
+    end
+    fire_target = S.fire_target or 0
+  elseif S.fire_round then
+    pcall(S.fire_watch.collect, S.fire_round.ids)
+    S.fire_round = nil
+    S.fire_target = 0
+  end
+  S.fire_level = S.fire_watch.ease(S.fire_level or 0, fire_target, math.min(0.25, t - (S.fire_t or t)))
+  S.fire_t = t
+  S.engine:set_fire(S.fire_level)
+  if S.debug then
+    local near = S.fire_level >= 0.1
+    if near ~= (S.fire_near or false) then debug_log(near and "fire nearby (%.2f)" or "fire gone", fire_target) end
+    S.fire_near = near
+  end
   if S.debug then
     local c = S.watch.circle
     local desc = c and c.level >= 0.1 and (c.style .. (c.inside and " (inside)" or "")) or nil
@@ -787,6 +849,16 @@ local function tick()
     if p.hits == 1 then steady, hits = hits, steady end
     S.client:set_device_level(dev.index, 1, steady)
     S.client:set_device_level(dev.index, 2, hits)
+
+    -- Rotation and thrusting follow whichever motor is busier, spinning up
+    -- quickly and winding down over about half a second (moving parts don't
+    -- like sudden jerks either way), scaled by the toy's own level.
+    if dev.motions and #dev.motions > 0 then
+      sm.motion = sm.motion or smoother.new()
+      if silent then sm.motion.value = 0 end
+      local want = silent and 0 or math.min(1, math.max(steady, hits) * (p.motion or 1))
+      S.client:set_device_motion(dev.index, smoother.step(sm.motion, want, dt, M_RISE, M_FALL))
+    end
   end
 
   S.client:update(t)

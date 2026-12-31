@@ -44,29 +44,43 @@ end
 
 -- Device bookkeeping ----------------------------------------------------
 
-local function parse_vibrators(device_messages)
-  local vibrators = {}
+-- Speed-like actuators other than vibration: rotation and thrusting. Each
+-- takes one level, 0..1, through the same ScalarCmd as the vibrators.
+M.MOTION_TYPES = { Rotate = "rotates", Oscillate = "thrusts" }
+
+local function parse_actuators(device_messages)
+  local vibrators, motions = {}, {}
   local scalar = device_messages and device_messages.ScalarCmd
   if type(scalar) == "table" then
     for i, attr in ipairs(scalar) do
+      local entry = {
+        index = i - 1,
+        steps = math.max(1, tonumber(attr.StepCount) or 20),
+        descriptor = attr.FeatureDescriptor,
+        type = attr.ActuatorType,
+      }
       if attr.ActuatorType == "Vibrate" then
-        vibrators[#vibrators + 1] = {
-          index = i - 1,
-          steps = math.max(1, tonumber(attr.StepCount) or 20),
-          descriptor = attr.FeatureDescriptor,
-        }
+        vibrators[#vibrators + 1] = entry
+      elseif M.MOTION_TYPES[attr.ActuatorType] then
+        motions[#motions + 1] = entry
       end
     end
   end
-  return vibrators
+  return vibrators, motions
 end
 
+local function playable(dev) return #dev.vibrators > 0 or #dev.motions > 0 end
+
 function Client:_add_device(d)
-  local vibrators = parse_vibrators(d.DeviceMessages)
+  local vibrators, motions = parse_actuators(d.DeviceMessages)
   local dev = {
     index = d.DeviceIndex,
     name = d.DeviceDisplayName or d.DeviceName or ("device " .. tostring(d.DeviceIndex)),
     vibrators = vibrators,
+    motions = motions,
+    motion_sent = {},  -- last step sent per motion actuator
+    motion_level = 0,  -- wanted motion level, 0..1
+    motion_peak = 0,
     timing_gap = (tonumber(d.DeviceMessageTimingGap) or 0) / 1000,
     gap = math.max(self.min_send_interval, (tonumber(d.DeviceMessageTimingGap) or 0) / 1000),
     sent = {},       -- last step sent per vibrator position
@@ -75,11 +89,16 @@ function Client:_add_device(d)
     peaks = {},
   }
   self.devices[dev.index] = dev
+  local extra = {}
+  for _, m in ipairs(motions) do extra[#extra + 1] = M.MOTION_TYPES[m.type] end
+  local also = #extra > 0 and (", " .. table.concat(extra, ", ")) or ""
   if #vibrators > 0 then
-    self.log(string.format("Haptics: %s connected (%d vibration motor%s)",
-      dev.name, #vibrators, #vibrators == 1 and "" or "s"))
+    self.log(string.format("Haptics: %s connected (%d vibration motor%s%s)",
+      dev.name, #vibrators, #vibrators == 1 and "" or "s", also))
+  elseif #motions > 0 then
+    self.log("Haptics: " .. dev.name .. " connected (no vibration motors" .. also .. ")")
   else
-    self.log("Haptics: " .. dev.name .. " connected, but it has no vibration motors")
+    self.log("Haptics: " .. dev.name .. " connected, but it has nothing the mod can play")
   end
 end
 
@@ -159,13 +178,23 @@ function Client:set_device_level(index, slot, level)
   hold(dev.levels, dev.peaks, slot, level)
 end
 
--- Connected toys that can vibrate, in DeviceIndex order, each with a `key`
+-- How fast a toy's rotation or thrusting should go, 0..1 (all its motion
+-- actuators get the same level). Peak-held like the vibrators.
+function Client:set_device_motion(index, level)
+  local dev = self.devices[index]
+  if not dev then return end
+  if level < 0 then level = 0 elseif level > 1 then level = 1 end
+  dev.motion_level = level
+  if level > dev.motion_peak then dev.motion_peak = level end
+end
+
+-- Connected toys that can vibrate, rotate or thrust, in DeviceIndex order, each with a `key`
 -- that stays the same between sessions: its name, plus " #2", " #3"... when
 -- several toys have the same name.
 function Client:toys()
   local list = {}
   for _, dev in pairs(self.devices) do
-    if #dev.vibrators > 0 then list[#list + 1] = dev end
+    if playable(dev) then list[#list + 1] = dev end
   end
   table.sort(list, function(a, b) return a.index < b.index end)
   local seen = {}
@@ -176,10 +205,12 @@ function Client:toys()
   return list
 end
 
--- What a toy's motors were last told, 0..1 per motor.
+-- What a toy's motors were last told, 0..1 per motor (vibrators first,
+-- then rotation or thrusting).
 function Client:sent_levels(dev)
   local out = {}
   for pos, vib in ipairs(dev.vibrators) do out[pos] = (dev.sent[pos] or 0) / vib.steps end
+  for pos, m in ipairs(dev.motions or {}) do out[#out + 1] = (dev.motion_sent[pos] or 0) / m.steps end
   return out
 end
 
@@ -203,7 +234,7 @@ end
 function Client:_flush(now)
   local due = false
   for _, dev in pairs(self.devices) do
-    if #dev.vibrators > 0 and now - dev.last_send >= dev.gap then
+    if playable(dev) and now - dev.last_send >= dev.gap * (dev.send_cost or 1) then
       due = true
       local targets = self:_device_targets(dev)
       local scalars = {}
@@ -217,9 +248,26 @@ function Client:_flush(now)
           scalars[#scalars + 1] = { Index = vib.index, Scalar = step / vib.steps, ActuatorType = "Vibrate" }
         end
       end
+      -- Rotation and thrusting change in 10% steps: they're slower than a
+      -- buzz anyway, and some toys get a separate Bluetooth write for each.
+      local motion_writes = 0
+      for pos, m in ipairs(dev.motions) do
+        local level = math.floor(dev.motion_peak * 10 + 0.5) / 10
+        local step = math.floor(level * m.steps + 0.5)
+        if dev.motion_sent[pos] ~= step then
+          dev.motion_sent[pos] = step
+          scalars[#scalars + 1] = { Index = m.index, Scalar = step / m.steps, ActuatorType = m.type }
+          motion_writes = motion_writes + 1
+        end
+      end
+      dev.motion_peak = dev.motion_level
       if #scalars > 0 then
         self:_send("ScalarCmd", { DeviceIndex = dev.index, Scalars = scalars })
         dev.last_send = now
+        -- A send that also moved the rotation or thrusting may have cost the
+        -- toy an extra Bluetooth write each: wait that much longer before the
+        -- next one, so the toy gets no more writes than the update rate.
+        dev.send_cost = 1 + motion_writes
       end
       if dev.levels then
         for slot, level in pairs(dev.levels) do dev.peaks[slot] = level end
@@ -236,11 +284,15 @@ end
 function Client:stop_all()
   self.levels = {}
   self.peaks = {}
-  for _, dev in pairs(self.devices) do dev.levels, dev.peaks = nil, {} end
+  for _, dev in pairs(self.devices) do
+    dev.levels, dev.peaks = nil, {}
+    dev.motion_level, dev.motion_peak = 0, 0
+  end
   if self.state == "ready" then
     self:_send("StopAllDevices")
     for _, dev in pairs(self.devices) do
       for pos = 1, #dev.vibrators do dev.sent[pos] = 0 end
+      for pos = 1, #dev.motions do dev.motion_sent[pos] = 0 end
     end
   end
 end
@@ -259,7 +311,7 @@ end
 function Client:device_count()
   local n = 0
   for _, dev in pairs(self.devices) do
-    if #dev.vibrators > 0 then n = n + 1 end
+    if playable(dev) then n = n + 1 end
   end
   return n
 end
